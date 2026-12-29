@@ -1,6 +1,5 @@
 #include "TaskManager.h"
 #include <Arduino.h>
-#include "WiFi_Task.h"
 #include "SensorManager_Task.h"
 #include "Scanner_Task.h"
 #include "RelayControl_Task.h"
@@ -46,8 +45,6 @@ void TaskManager::begin() {
         gCloudEventQueue = xQueueCreate(6, sizeof(CloudEvent));
     }
 
-    // DISABLED: WiFi_Manager task - using WiFiSettingsService instead for AP mode support
-    // xTaskCreatePinnedToCore(WiFi_Manager, "WiFiMgr", 3072, NULL, 3, &_wifiHandle, 0);
     _wifiHandle = nullptr;  // Mark as not used
     
     xTaskCreatePinnedToCore(Sensor_Manager, "SensorMgr", 3072, _sensorMgr, 1, &_sensorHandle, 1);

@@ -87,7 +87,6 @@ RateLimiter            apiRateLimiter(60, 60000);
 RateLimiter            sensorRateLimiter(120, 60000); // More lenient for sensor endpoints
 
 
-const char* otaPassword = "0611401627";
 
 
 void clearSupabaseCredentials() {

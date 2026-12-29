@@ -71,6 +71,10 @@ pio device monitor
 
 ### Before Flashing
 
+> **Upgrading from a build made before December 2026?** The partition table changed to use the
+> full 16 MB of flash. Run `pio run -t erase` once, then upload the firmware *and* the filesystem
+> (`pio run -t upload -t uploadfs`). Saved settings on the device are lost, so note them first.
+
 1. **Check COM Port**
    - Windows: Device Manager → Ports (COM & LPT)
    - Update `upload_port` in `platformio.ini` if needed

@@ -33,9 +33,9 @@ test('finds and reads what is plugged in', async () => {
   for (const d of ['sht3x', 'scd4x', 'ezo_ph', 'ds18b20', 'soil7in1']) assert.ok(have.includes(d) || by(d), d + ' not found in ' + JSON.stringify(f));
   for (const d of ['sht3x', 'scd4x', 'ezo_ph', 'ds18b20']) if (!have.includes(d)) await sensor(b, 's' + n++, d, by(d).conn);
   if (!have.includes('soil7in1')) await sensor(b, 'npk', 'soil7in1', { port: 0, addr: 1 }); await sensor(b, 'par', 'par_485', { port: 1, addr: 1 });
-  await sensor(b, 'soil', 'soil_analog', { port: 0 }); await sensor(b, 'tank', 'any_4_20ma', { port: 2 }); await sensor(b, 'leak', 'leak', { port: 3 }); await sensor(b, 'empty', 'float_low', { port: 4 });
+  await sensor(b, 'hand', 'ds18b20', { port: 1 }); await sensor(b, 'soil', 'soil_analog', { port: 0 }); await sensor(b, 'tank', 'any_4_20ma', { port: 2 }); await sensor(b, 'leak', 'leak', { port: 3 }); await sensor(b, 'empty', 'float_low', { port: 4 });
   await run(b, 60); const s = await api(b, 'GET', 'state'), v = (d, k = 0) => { const x = s.sensors.find(x => x.driver === d); assert.strictEqual(x.status, 'ok', d + ': ' + x.error); return x.values[k].value; };
-  close(v('sht3x'), 24, 0.3); close(v('sht3x', 1), 58, 1); close(v('scd4x'), 800, 15); close(v('ezo_ph'), 6.1, 0.03); close(v('ds18b20'), 21, 0.2); close(v('soil7in1'), 6.4, 0.05); close(v('par_485'), 450, 5);
+  close(v('sht3x'), 24, 0.3); close(v('sht3x', 1), 58, 1); close(v('scd4x'), 800, 15); close(v('ezo_ph'), 6.1, 0.03); close(v('ds18b20'), 21, 0.2); close(await value(b, 'hand'), 21, 0.2); close(v('soil7in1'), 6.4, 0.05); close(v('par_485'), 450, 5);
   close(v('soil_analog'), 48, 2); close(v('any_4_20ma'), 50, 1); assert.equal(v('leak'), 0); assert.equal(v('float_low'), 0);
   assert.equal(b.leds[0], 0x1800, 'X1 light'); assert.equal(b.leds[3], 0x1800, 'X6 light'); assert.equal(b.leds[10], 0, 'X13 light');
   b.plugs.X10[0].fault = 'hang'; b.plugs.X8[0].v[0] = 1; await run(b, 90); assert.match(String(await value(b, s.sensors.find(x => x.driver === 'sht3x').id)), /lost|fail|error|stale/); close(await value(b, s.sensors.find(x => x.driver === 'scd4x').id), 800, 20, 'the next connector still works'); assert.equal(await value(b, 'leak'), 1);

@@ -40,6 +40,7 @@ interface SensorWizardProps {
   onCreateDriver: (driver: Partial<Driver>) => void;
 }
 
+const JUMPERS: Record<string, [string, string, string]> = { X5: ['JP9', 'JP10', 'JP19'], X6: ['JP11', 'JP12', 'JP20'], X7: ['JP13', 'JP14', 'JP21'], X8: ['JP15', 'JP16', 'JP22'], X9: ['JP17', 'JP18', 'JP23'] };
 const steps = ['Select Interface', 'Choose Port', 'Select Sensor', 'Test Reading', 'Confirm'];
 
 const INTERFACES: { value: Interface; label: string; note: string; buses: string[] }[] = [
@@ -233,6 +234,12 @@ const SensorWizard: FC<SensorWizardProps> = ({ start, scan: lastScan, onScan, on
   const likely = found?.drivers ?? [];
   const placeText = conn ? (wireless ? conn.dev : `${portName(conn.port ?? 0)}${conn.addr ? `, ${connText(interfaceType, conn).split(', ')[1]}` : ''}`) : '';
 
+  // The sensor connectors of the board have jumpers for the signal, the sensor supply and a pull-up
+  const jp = (state.board.inputModes && places === state.board.portPlaces && conn && JUMPERS[places?.[conn.port ?? 0]?.plug ?? '']) || null;
+  const jumpers = jp && driver && !wireless
+    ? `Set the jumpers of ${places![conn!.port ?? 0].plug}: signal ${jp[0]} on ${driver.input === '0-10v' ? '3-4 (0-10 V)' : driver.input === '4-20ma' ? '1-2 and 5-6 (4-20 mA)' : '1-2 (3.3 V)'}, sensor power ${jp[1]} on the voltage printed on your sensor, pull-up ${jp[2]} ${['onewire', 'dht'].includes(driver.bus) ? 'fitted' : 'open'}.`
+    : '';
+
   const renderStepContent = () => {
     switch (activeStep) {
       case 0:
@@ -298,6 +305,7 @@ const SensorWizard: FC<SensorWizardProps> = ({ start, scan: lastScan, onScan, on
             <Typography variant="body1" gutterBottom>
               {wireless ? 'Check a message of the sensor (optional):' : 'Test it, so you know the plug and the type are right:'}
             </Typography>
+            {jumpers && <Alert severity="info" sx={{ mb: 2 }}>{jumpers}</Alert>}
             <TryBox key={selectedSensor} driver={selectedSensor} info={driver!} conn={conn!} onConn={wireless ? undefined : setConn} payload={found?.payload} />
           </Box>
         );

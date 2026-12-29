@@ -40,7 +40,7 @@ const UploadFirmwareForm: FC = () => {
           {file ? file.name : 'Choose File'}
           <input hidden type="file" accept=".bin" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
         </Button>
-        <Button startIcon={<CloudUploadIcon />} variant="contained" disabled={!file || progress !== null} onClick={upload}>
+        <Button sx={{ ml: 1 }} startIcon={<CloudUploadIcon />} variant="contained" disabled={!file || progress !== null} onClick={upload}>
           Upload
         </Button>
       </ButtonRow>

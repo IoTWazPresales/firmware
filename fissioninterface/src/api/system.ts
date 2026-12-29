@@ -31,6 +31,7 @@ class SystemService {
     }
 
     public uploadFirmware(file: File, onProgress: (percent: number) => void): Promise<void> {
+        if (window.neurogrowTransport) return Promise.reject(new Error("The board simulator already runs the newest firmware. Uploading works on a real board."));
         return new Promise((resolve, reject) => {
             const x = new XMLHttpRequest();
             x.open('POST', '/api/v1/firmware');

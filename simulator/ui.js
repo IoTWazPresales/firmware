@@ -113,7 +113,7 @@ function partPanel(p) {
   if (kind !== 'load') right.append(el('h3', { textContent: 'Last messages' }), busLog(c.x, 6));
 }
 function fuseRow(f, size) { const btn = el('button', { type: 'button', textContent: 'Replace', onclick: () => b.replaceFuse(f) }); watch(() => { btn.hidden = b.fuses[f].ok; }); return pick('Fuse ' + f + ', ' + size, el('span', {}, now(() => b.fuses[f].ok ? ['good', 'good'] : ['blown ', 'bad']), btn)); }
-const pinMode = p => { const m = b.pins[p]; return !b.chip ? '' : p in b.pwms ? 'dimmed output' : !m ? 'not used' : { 1: 'input', 3: 'output', 5: 'input with pull-up', 19: 'open-drain' }[m.mode] || ''; };
+const pinMode = p => { const m = b.pins[p]; return !b.chip ? '' : p in b.pwms ? 'dimmed output' : !m ? ([10, 11, 12, 13].includes(p) && b.card || [7, 8, 9, 21, 39, 40, 41, 42, 47].includes(p) ? 'run by its bus' : 'not used') : { 1: 'input', 3: 'output', 5: 'input with pull-up', 19: 'open-drain' }[m.mode] || ''; };
 const clock = us => new Date((b.epoch0 + us / 1e6) * 1000).toLocaleTimeString([], { hour12: false });
 function busLog(where, n) { const p = el('pre'); let was; watch(() => { const k = b.bus.length ? b.bus[b.bus.length - 1].us : 0; if (k === was && p.textContent) return; was = k; const l = (where ? b.bus.filter(e => e.where === where) : b.bus).slice(-n), low = p.scrollHeight - p.scrollTop - p.clientHeight < 30; p.textContent = l.map(e => clock(e.us) + (where ? ' ' : ' ' + e.where + ': ') + e.text).join('\n') || 'Nothing yet'; if (low) p.scrollTop = p.scrollHeight; }); return p; }
 const PANES = {

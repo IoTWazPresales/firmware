@@ -221,10 +221,11 @@ bool BoardHal::ds18b20(uint8_t port, uint64_t rom, float& c) {
   use(port, Wire1);
   OneWire w(BOARD.port[port].pin); uint8_t a[8], d[9];
   for (int i = 0; i < 8; i++) a[i] = rom >> (8 * i);
+  auto address = [&] { if (rom) w.select(a); else w.skip(); };   // without a number: the only probe on this wire
   if (!w.reset()) return false;
-  w.select(a); w.write(0x44, 1); delayMs(760);
+  address(); w.write(0x44, 1); delayMs(760);
   if (!w.reset()) return false;
-  w.select(a); w.write(0xBE); for (auto& x : d) x = w.read();
+  address(); w.write(0xBE); for (auto& x : d) x = w.read();
   if (OneWire::crc8(d, 8) != d[8] || (!d[4] && !d[5] && !d[7])) return false;
   c = (int16_t)(d[1] << 8 | d[0]) / 16.0f;
   return c != 85.0f;   // what the chip says when it has not measured yet

@@ -98,7 +98,7 @@ struct SPISettings { SPISettings(int, int, int) {} };
 struct SPIClass { SPIClass(int) {} void begin(int, int, int, int) {} void beginTransaction(SPISettings) {} void endTransaction() {} void transferBytes(const uint8_t* tx, uint8_t* rx, size_t n); };
 struct OneWire {
   int pin; int next = 0; explicit OneWire(int p) : pin(p) {}
-  bool reset(); void write(uint8_t b, int power = 0); uint8_t read(); void select(const uint8_t rom[8]) { write(0x55); for (int i = 0; i < 8; i++) write(rom[i]); } bool search(uint8_t* a);
+  bool reset(); void write(uint8_t b, int power = 0); uint8_t read(); void select(const uint8_t rom[8]) { write(0x55); for (int i = 0; i < 8; i++) write(rom[i]); } void skip() { write(0xCC); } bool search(uint8_t* a);
   static uint8_t crc8(const uint8_t* d, uint8_t n);
 };
 #define NEO_GRB 0

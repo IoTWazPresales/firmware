@@ -68,7 +68,7 @@ const WiFiSettingsForm: FC = () => {
           if (status.status === WiFiConnectionStatus.WIFI_STATUS_CONNECTED) {
             enqueueSnackbar(
               `Device connected to WiFi! Disconnect from AP and connect to the same network, then access at: ${status.local_ip} or http://${data.hostname || 'neurogrow'}.local`,
-              { variant: 'success', autoHideDuration: 15000 }
+              { variant: 'success', autoHideDuration: 6000 }
             );
           } else if (attempts < 15) {
             attempts++;
@@ -246,7 +246,8 @@ const WiFiSettingsForm: FC = () => {
           label="Hostname"
           fullWidth
           variant="outlined"
-          value={data?.hostname}
+          value={data?.hostname || ''}
+          InputLabelProps={{ shrink: true }}
           onChange={updateFormValue}
           margin="normal"
         />

@@ -1,150 +1,58 @@
-# Flashing NeuroGrow Firmware to ESP32
+# Putting the firmware on a board
 
-## Quick Steps
+## 1. Get the file
 
-### Option 1: VS Code + PlatformIO (Recommended)
+Every build makes `factory.bin`, one file with everything in it. Take it from the latest **Build** run under Actions on GitHub, or build it yourself with [PlatformIO](https://platformio.org): `pio run -e neurogrow_v18` puts it in `.pio/build/neurogrow_v18/`.
 
-1. **Open VS Code**
-   - Make sure PlatformIO extension is installed
+## 2. Write it
 
-2. **Open the Project**
-   - File → Open Folder
-   - Navigate to: `C:\Projects\Cannabox\firmware`
-   - Or if you need to pull latest: Clone/pull the repo first
+With PlatformIO: `pio run -e neurogrow_v18 -t erase -t upload`.
 
-3. **Pull Latest Code (if needed)**
-   ```bash
-   git pull origin phase-1-2-4-wireless-integration
-   ```
+Without it: open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect, erase the flash, then write `factory.bin` at address `0x0`.
 
-4. **Connect ESP32**
-   - Plug ESP32 into USB port
-   - Note the COM port (e.g., COM3, COM4)
-   - Update `platformio.ini` if your COM port is different:
-     ```ini
-     upload_port = COM3  # Change to your port
-     ```
+**Erase the first time.** A board that ran the old firmware has another flash layout and still holds the old Wi-Fi password. If the computer does not see a new NeuroGrow board, hold BOOT while plugging in USB.
 
-5. **Build the Firmware**
-   - Click PlatformIO icon in sidebar
-   - Click "Build" (✓ icon) or press `Ctrl+Alt+B`
-   - Wait for build to complete
+## 3. First start
 
-6. **Upload Firmware**
-   - Click "Upload" (→ icon) or press `Ctrl+Alt+U`
-   - Firmware will be compiled and uploaded to ESP32
+1. The controller opens the Wi-Fi network **NeuroGrow-XXXX**, password **setup12345678**. Join it with a phone. The setup page opens by itself, or go to http://192.168.4.1
+2. Choose the admin password and time zone.
+3. Under **System**, connect it to your Wi-Fi. From then on it is at http://neurogrow.local
 
-7. **Upload Filesystem (LittleFS)**
-   - Click PlatformIO → Project Tasks → dfrobot_firebeetle2_esp32e
-   - Click "Upload Filesystem Image"
-   - This uploads the web interface and manifests
+Later updates: **System, Update**, with the file `firmware.bin` (not `factory.bin`). If the new version does not start properly, the controller goes back to the old one.
 
-8. **Monitor Serial Output**
-   - Click "Monitor" (plug icon) or press `Ctrl+Alt+S`
-   - You should see boot messages and WiFi connection status
+Forgot the password: hold the button for ten seconds. It forgets accounts and Wi-Fi and keeps your grow.
 
-### Option 2: Command Line (PlatformIO CLI)
+## First test on the bench
 
-If you prefer command line:
+Do this before connecting pumps, heaters or mains voltage.
 
-```bash
-# Navigate to project directory
-cd C:\Projects\Cannabox\firmware
+1. Power the board with nothing connected. No output may switch on.
+2. **Outputs:** add one per connector, switch each on and off by hand, and measure or listen.
+3. Pull the power while an output is on. After the restart it must be off until a rule or you switch it on.
+4. Plug in one I2C and one RS-485 sensor and choose **Add a sensor, It is plugged in, find it**.
+5. Make a rule with one sensor and one output, then unplug the sensor. The output must go off and an alert must appear.
+6. Gateway card: **System** should say it listens on eight channels.
 
-# Pull latest code (if needed)
-git pull origin phase-1-2-4-wireless-integration
+## FireBeetle 2 ESP32-E pins
 
-# Build firmware
-pio run -e dfrobot_firebeetle2_esp32e
+| Function | Pins |
+|---|---|
+| Relays 1 to 4 (on when low) | D2, D3, D6, D7 (GPIO 25, 26, 14, 13) |
+| Analog ports 1 to 4 | A0, A1, A2, A3 (GPIO 36, 39, 34, 35) |
+| Digital and DS18B20 ports 5 and 6 | GPIO 4, 15 |
+| I2C | SDA 21, SCL 22 |
+| RS-485 converter | TX 23, RX 19, direction 18 |
 
-# Upload firmware
-pio run -e dfrobot_firebeetle2_esp32e -t upload
+## Wireless relay board
 
-# Upload filesystem
-pio run -e dfrobot_firebeetle2_esp32e -t uploadfs
+`pio run -e relay_firebeetle2 -t upload` (or `relay_olimex_evb`). The light blinks fast while it waits to be paired: choose **System, Pair a relay board** in the app. To pair it again, hold its button for three seconds. Pair at home and not next to strangers: the key travels once through the air, unprotected, at that moment. If the controller falls silent, the relays switch off within a minute.
 
-# Monitor serial
-pio device monitor
-```
+## If something goes wrong
 
-## Important Notes
+Open the serial monitor at 115200 baud: `pio device monitor`.
 
-### Before Flashing
-
-> **Upgrading from a build made before December 2026?** The partition table changed to use the
-> full 16 MB of flash. Run `pio run -t erase` once, then upload the firmware *and* the filesystem
-> (`pio run -t upload -t uploadfs`). Saved settings on the device are lost, so note them first.
-
-1. **Check COM Port**
-   - Windows: Device Manager → Ports (COM & LPT)
-   - Update `upload_port` in `platformio.ini` if needed
-
-2. **Check Board Type**
-   - Current config: `dfrobot_firebeetle2_esp32e`
-   - If you have a different ESP32 board, update `platformio.ini`:
-     ```ini
-     board = your_board_name
-     ```
-
-3. **First Time Setup**
-   - After flashing, ESP32 will create WiFi Access Point
-   - Connect to "NeuroGrow" network
-   - Go to http://192.168.4.1
-   - Configure WiFi settings
-
-### After Flashing
-
-1. **Check Serial Monitor**
-   - Should see: "NeuroGrow initialized"
-   - WiFi connection status
-   - IP address when connected
-
-2. **Access Web Interface**
-   - If WiFi connected: http://[ESP32_IP]
-   - If AP mode: http://192.168.4.1
-   - Or use mDNS: http://neurogrow.local
-
-3. **Verify Features**
-   - Dashboard loads
-   - Sensors detected
-   - WebSocket connection works
-
-## Troubleshooting
-
-### Upload Fails
-- Check COM port is correct
-- Try different USB cable/port
-- Hold BOOT button during upload
-- Check drivers are installed
-
-### Build Errors
-- Run `pio lib install` to update libraries
-- Check `platformio.ini` configuration
-- Verify all files are present
-
-### Filesystem Upload Fails
-- Make sure LittleFS is selected in `platformio.ini`
-- Check partition table (`partitions.csv`)
-- Try erasing flash first: `pio run -t erase`
-
-### Device Not Found
-- Check USB connection
-- Install ESP32 drivers (CP2102 or CH340)
-- Try different USB port
-
-## Current Configuration
-
-- **Board**: DFRobot FireBeetle 2 ESP32-E
-- **Flash Size**: 16MB
-- **PSRAM**: Enabled
-- **Filesystem**: LittleFS
-- **Upload Port**: COM3 (update if different)
-
-## Next Steps After Flashing
-
-1. Connect to WiFi
-2. Access web interface
-3. Configure sensors
-4. Test relay controls
-5. Verify Supabase connection (if configured)
-
+| Message | Meaning |
+|---|---|
+| `Storage failed` | settings cannot be kept. Erase the flash and write `factory.bin` again |
+| `The gateway card does not answer` | card not seated or no power. It is tried again every few minutes |
+| starts again and again | send the text from the monitor, it says where the program stopped |

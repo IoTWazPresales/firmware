@@ -1,7 +1,7 @@
 // Program for a wireless relay board. All decisions are made by the NeuroGrow controller; this board
 // obeys signed messages and switches everything off when the controller has been silent for its time limit.
 //
-// First use: the light blinks fast, choose "Add relay board" in the app. Hold the button for 3 seconds to pair
+// First use: the light blinks fast, choose "Pair a relay board" under System in the app. Hold the button for 3 seconds to pair
 // again, for example with another controller. Pins and number of relays are set in platformio.ini.
 #include <Arduino.h>
 #include <Preferences.h>

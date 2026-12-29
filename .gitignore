@@ -9,3 +9,7 @@
 /interface_old
 /interface/.eslintcache
 .vscode
+node_modules
+__pycache__
+*.pyc
+secrets.ini

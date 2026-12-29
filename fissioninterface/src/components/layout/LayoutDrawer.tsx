@@ -1,22 +1,11 @@
 
 import { FC } from 'react';
 
-import { Box, Divider, Drawer, Toolbar, Typography, styled } from '@mui/material';
+import { Box, Divider, Drawer, Toolbar, Typography } from '@mui/material';
 
-import { PROJECT_NAME } from '../../api/env';
 import LayoutMenu from './LayoutMenu';
 import { DRAWER_WIDTH } from './Layout';
-
-const LayoutDrawerLogo = styled('img')(({ theme }) => ({
-  [theme.breakpoints.down("sm")]: {
-    height: 24,
-    marginRight: theme.spacing(2)
-  },
-  [theme.breakpoints.up("sm")]: {
-    height: 36,
-    marginRight: theme.spacing(2)
-  }
-}));
+import { useOptionalThemeMode } from '../../contexts/ThemeContext';
 
 interface LayoutDrawerProps {
   mobileOpen: boolean;
@@ -24,13 +13,25 @@ interface LayoutDrawerProps {
 }
 
 const LayoutDrawer: FC<LayoutDrawerProps> = ({ mobileOpen, onClose }) => {
+  const themeContext = useOptionalThemeMode();
+  const isDashboardTheme = themeContext?.themeMode === 'dashboard';
 
   const drawer = (
     <>
       <Toolbar disableGutters>
         <Box display="flex" alignItems="center" px={2}>
           {/* <LayoutDrawerLogo src="/app/icon.png" alt={PROJECT_NAME} /> */}
-          <Typography variant="h6" color="textPrimary">
+          <Typography 
+            variant="h6" 
+            color="textPrimary"
+            sx={{
+              ...(isDashboardTheme && {
+                color: '#00D4FF',
+                fontWeight: 700,
+                textShadow: '0 0 10px rgba(0, 212, 255, 0.5)',
+              }),
+            }}
+          >
             Command Centre
           </Typography>
         </Box>
@@ -38,22 +39,23 @@ const LayoutDrawer: FC<LayoutDrawerProps> = ({ mobileOpen, onClose }) => {
       </Toolbar>
       <Divider />
       <LayoutMenu />
-      <Divider />
-      <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            width: '100%',
-            height: '100vh',
-            padding: 5,
-            flexWrap:'wrap',
-            alignItems: 'center',
-            justifyContent: 'center',
-            overflow: 'hidden'
-          }}
-        >
-          <img style={{ padding: 5, height: 200 }} src="/media/FissionLogo_SkyBlue.svg" alt="Fission" />
-        </div>
+      <Box
+        sx={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'flex-end',
+          flexGrow: 1,
+          pb: 2,
+          pt: 2,
+        }}
+      >
+        <img 
+          style={{ height: 120, maxWidth: '80%', objectFit: 'contain' }} 
+          src="/media/FissionLogo_SkyBlue.svg" 
+          alt="Fission Logo" 
+        />
+      </Box>
 
     </>
   );

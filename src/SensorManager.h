@@ -6,6 +6,7 @@
 #include <ArduinoJson.h>
 #include <ESPAsyncWebServer.h>
 #include <map>
+#include <math.h>
 #include <functional>
 #include <vector>
 
@@ -18,6 +19,29 @@
 #include "AtmosphereSensor.h"
 #include "SpectralSensor.h"
 #include "NPKSensor.h"
+#include "SensorManifest.h"
+
+// Forward declaration
+class DeviceScanner;
+
+enum class SensorValueKind {
+    Numeric,
+    Text
+};
+
+struct SensorSample {
+    bool valid = false;
+    float numeric = NAN;
+    String text;
+};
+
+struct SensorCapability {
+    String id;
+    String label;
+    String unit;
+    SensorValueKind kind = SensorValueKind::Numeric;
+    std::function<SensorSample()> supplier;
+};
 
 class SensorManager {
 public:
@@ -27,7 +51,17 @@ public:
     void begin();
     void loop();
     void loadConfig();
+    void autoDetectSensors(DeviceScanner* scanner); // NEW: Auto-detect from manifests
     float getParameterValue(const String& name) const;
+
+    void enumerateCapabilities(const std::function<void(const SensorCapability&, const SensorSample&)>& fn) const;
+    void fillValuesJson(JsonObject& root) const;
+    void fillNumericJson(JsonObject& root) const;
+    void describeCapabilities(JsonArray& array) const;
+
+    // Manifest accessors
+    size_t getManifestCount() const { return _manifests.size(); }
+    const std::vector<SensorManifest>& getManifests() const { return _manifests; }
 
     // Legacy getters — unchanged
     SensorHumidityDHT11* getFirstDHT11() const;
@@ -60,8 +94,10 @@ private:
     std::vector<I2CConfig>  _i2cConfigs;
     std::vector<UARTConfig> _uartConfigs;
 
-    // Convenience readers for direct-GPIO sensors
-    std::map<String, std::function<float()>> _readers;
+    std::vector<SensorCapability> _capabilities;
+    std::map<String, SensorSample> _latestSamples;
+    bool _needsCapabilityRefresh = true;
+    std::vector<SensorManifest> _manifests;
 
     // GPIO lookup for direct pins
     const std::map<String,uint8_t> _pinToGpio = {
@@ -72,7 +108,18 @@ private:
       {"IO12",12}
     };
 
-    void registerReaders();
+    void registerCapabilities();
+    void registerNumericCapability(const String& id,
+                                   const String& label,
+                                   const String& unit,
+                                   std::function<float()> reader);
+    void registerTextCapability(const String& id,
+                                const String& label,
+                                std::function<String()> reader);
+    void updateSamples();
+    void loadManifests();
+    String manifestLabelFor(const String& capabilityId, const String& fallback) const;
+    String manifestUnitFor(const String& capabilityId, const String& fallback) const;
 };
 
 #endif // SENSOR_MANAGER_H

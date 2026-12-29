@@ -7,9 +7,11 @@
 #include <WiFiClientSecure.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
+#include "NetworkResilience.h"
 
 // Forward declarations
 class SensorManager;
+struct CloudEvent;
 
 class SupabaseConnector {
 public:
@@ -19,9 +21,10 @@ public:
     void setSensorManager(SensorManager* manager);
     void setDeviceApiKey(const String& apiKey);
     void syncSensorData(const DynamicJsonDocument& sensorData);
+    void syncSensorData(const String& payload);
     void syncRelayStates(bool pumpState, bool intakeFanState, bool extractorFanState, bool lightsState);
     bool pollRelayCommands();
-    void updateDeviceStatus();
+    bool updateDeviceStatus();
     void updateDeviceStatusOffline();
     bool isConnected();
     void storeCredentials(const String& deviceId, const String& apiKey);
@@ -29,7 +32,12 @@ public:
     // NEW: Direct API key registration
     bool registerWithApiKey(const String& apiKey);
     bool validateApiKey(const String& apiKey);
+
+    const String& getDeviceId() const { return _deviceId; }
+    const String& getApiKey() const { return _deviceApiKey; }
     
+    void handleCloudEvent(const CloudEvent& event);
+
 private:
     String _deviceApiKey;
     String _deviceId;
@@ -42,10 +50,11 @@ private:
     unsigned long _lastPoll;
     unsigned long _lastStatusUpdate;
     bool _isRequestInProgress;
+    NetworkResilience _networkResilience;
     
     bool makeRequest(const String& endpoint, const String& method, const String& payload = "");
     String formatSensorDataForSupabase(const DynamicJsonDocument& data);
-    void collectAndSyncSensorData();
+    bool collectAndSyncSensorData();
 };
 
 #endif

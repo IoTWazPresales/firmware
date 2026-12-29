@@ -1,3 +1,6 @@
+> **NeuroGrow note:** most of this README still describes the esp8266-react template the project started from.
+> `factory_settings.ini` has been removed: Wi-Fi details are entered on the device's setup page and are never compiled in.
+
 # ESP8266 React
 
 [![Build Status](https://travis-ci.org/rjwats/esp8266-react.svg?branch=master)](https://tradavis-ci.org/rjwats/esp8266-react)

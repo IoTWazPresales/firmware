@@ -11,6 +11,8 @@
 #define WIFI_SETTINGS_FILE "/config/wifiSettings.json"
 #define WIFI_SETTINGS_SERVICE_PATH "/api/wifiSettings"
 #define WIFI_RECONNECTION_DELAY 5000
+#define WIFI_CONNECT_TIMEOUT 20000   // time allowed for one connection attempt
+#define WIFI_AP_LINGER 120000        // keep the setup AP this long after connecting
 
 class WiFiSettingsService {
  public:
@@ -41,14 +43,17 @@ class WiFiSettingsService {
   WiFiSettings _settings;
   AsyncWebServer* _server;
   unsigned long _lastConnectionAttempt;
-  bool _stopping;
-  static void onStationModeDisconnected(WiFiEvent_t event, WiFiEventInfo_t info);
-  static void onStationModeStop(WiFiEvent_t event, WiFiEventInfo_t info);
+  unsigned long _lastBegin = 0;
+  unsigned long _connectedSince = 0;
+  bool _apRunning = false;
+  bool _wasConnected = false;
   void loadSettings();
   void saveSettings();
   void reconfigureWiFiConnection();
+  void startSetupAP();
   void manageSTA();
   void handleSettingsRequest(AsyncWebServerRequest* request);
+  void handleSaveSettingsRequest(AsyncWebServerRequest* request, uint8_t* data, size_t len);
 };
 
 #endif  // end WiFiSettingsService_h

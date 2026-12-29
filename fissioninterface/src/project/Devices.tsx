@@ -1,13 +1,19 @@
 // src/components/Devices.tsx
 
-import React, { FC, useEffect, useState } from 'react';
+import React, { FC, useCallback, useEffect, useState } from 'react';
 import '../App.css';
 import { SnackbarProvider, useSnackbar } from 'notistack';
+import CustomTheme from '../CustomTheme';
 import {
   Table, TableBody, TableCell, TableContainer,
   TableHead, TableRow, Paper, Select, MenuItem,
-  Button, Box, Typography, Chip,
+  Button, Box, Typography, Chip, Tooltip, Dialog,
+  DialogTitle, DialogContent, DialogActions, DialogContentText,
+  TextField, InputAdornment,
 } from '@mui/material';
+import SearchIcon from '@mui/icons-material/Search';
+import AddIcon from '@mui/icons-material/Add';
+import SensorWizard from '../components/SensorWizard';
 
 import {
   fetchScannedDevices,
@@ -22,6 +28,7 @@ import {
   saveAllSensorAssignments,
   resetSensorAssignments,
 } from '../api/DeviceConfigService';
+import DriverPackageService, { DriverPackageSummary } from '../api/DriverPackageService';
 
 const ANALOG_PORTS = [
   { label: "J1", pin: 36, key: "A0" },
@@ -73,6 +80,11 @@ const Devices: FC = () => {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [packages, setPackages] = useState<DriverPackageSummary[]>([]);
+  const [packageBusy, setPackageBusy] = useState(false);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [searchFilter, setSearchFilter] = useState<string>('');
+  const [wizardOpen, setWizardOpen] = useState(false);
 
   // load saved assignments once
   useEffect(() => {
@@ -101,7 +113,7 @@ const Devices: FC = () => {
   }, [scan.digitalPins, scan.analogPins]);
 
   // just fetch the *last* scan (fast)
-  const doScan = async () => {
+  const doScan = useCallback(async () => {
     setLoading(true);
     try {
       const data = await fetchScannedDevices();
@@ -113,7 +125,7 @@ const Devices: FC = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [enqueueSnackbar]);
 
   // POST + fetch for manual “Scan Now”
   const handleTrigger = async () => {
@@ -142,6 +154,7 @@ const Devices: FC = () => {
 
   // reset config
   const handleReset = async () => {
+    setResetConfirmOpen(false);
     setLoading(true);
     try {
       await resetSensorAssignments();
@@ -159,56 +172,149 @@ const Devices: FC = () => {
     }
   };
 
+  const refreshPackages = useCallback(async () => {
+    try {
+      const list = await DriverPackageService.listPackages();
+      setPackages(list);
+    } catch (e) {
+      console.error(e);
+      enqueueSnackbar('Failed to load driver packages', { variant: 'warning' });
+    }
+  }, [enqueueSnackbar]);
+
+  const handlePackageUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    if (!event.target.files || event.target.files.length === 0) {
+      return;
+    }
+    const file = event.target.files[0];
+    setPackageBusy(true);
+    try {
+      await DriverPackageService.uploadPackage(file);
+      enqueueSnackbar('Driver package uploaded', { variant: 'success' });
+      await refreshPackages();
+    } catch (e: any) {
+      enqueueSnackbar(`Upload failed: ${e?.message ?? 'unknown error'}`, { variant: 'error' });
+    } finally {
+      event.target.value = '';
+      setPackageBusy(false);
+    }
+  };
+
   // on mount & every 30s poll the last scan
   useEffect(() => {
     doScan();
     const iv = setInterval(doScan, 30000);
     return () => clearInterval(iv);
-  }, []);
+  }, [doScan]);
+
+  useEffect(() => {
+    refreshPackages();
+  }, [refreshPackages]);
 
   const handleChange = (key: string, type: string) =>
     setAssignments(prev => ({ ...prev, [key]: type }));
-  
+
+  const handleWizardComplete = (assignment: { port: string; sensorType: string }) => {
+    setAssignments(prev => ({ ...prev, [assignment.port]: assignment.sensorType }));
+    enqueueSnackbar('Sensor added successfully!', { variant: 'success' });
+  };
 
   return (
-    <SnackbarProvider maxSnack={3} anchorOrigin={{ vertical:'bottom', horizontal:'left' }}>
-      <Box sx={{ m:2, overflowX:'auto' }}>
-        <Box sx={{ display:'flex', justifyContent:'flex-end', mb:2, gap:1 }}>
-          <Button variant="outlined" onClick={handleTrigger} disabled={loading}>
-            Scan Now
-          </Button>
-          <Button variant="contained" onClick={handleSaveAll} disabled={loading}>
-            Save All
-          </Button>
-          <Button variant="outlined" color="secondary" onClick={handleReset} disabled={loading}>
-            Reset
-          </Button>
+    <CustomTheme>
+      <SnackbarProvider maxSnack={3} anchorOrigin={{ vertical:'bottom', horizontal:'left' }}>
+        <Box sx={{ m:2, overflowX:'auto' }}>
+        <Box sx={{ display:'flex', justifyContent:'space-between', mb:2, gap:1, flexWrap: 'wrap', alignItems: 'center' }}>
+          <TextField
+            size="small"
+            placeholder="Search ports or sensors..."
+            value={searchFilter}
+            onChange={(e) => setSearchFilter(e.target.value)}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon />
+                </InputAdornment>
+              ),
+            }}
+            sx={{ minWidth: 250, flexGrow: { xs: 1, sm: 0 } }}
+          />
+          <Box sx={{ display:'flex', gap:1, flexWrap: 'wrap' }}>
+            <Tooltip title="Add a new sensor using the setup wizard">
+              <Button variant="contained" color="primary" onClick={() => setWizardOpen(true)} startIcon={<AddIcon />}>
+                Add Sensor
+              </Button>
+            </Tooltip>
+            <Tooltip title="Scan for connected sensors on all ports">
+              <Button variant="outlined" onClick={handleTrigger} disabled={loading}>
+                Scan Now
+              </Button>
+            </Tooltip>
+            <Tooltip title="Save all sensor assignments to device">
+              <Button variant="contained" onClick={handleSaveAll} disabled={loading}>
+                Save All
+              </Button>
+            </Tooltip>
+            <Tooltip title="Reset all sensor assignments">
+              <Button variant="outlined" color="error" onClick={() => setResetConfirmOpen(true)} disabled={loading}>
+                Reset
+              </Button>
+            </Tooltip>
+          </Box>
         </Box>
 
-        {error && <Typography color="error" align="center">{error}</Typography>}
+        {error && (
+          <Paper sx={{ p: 2, mb: 2, backgroundColor: 'error.light', color: 'error.contrastText' }}>
+            <Typography color="inherit" align="center">{error}</Typography>
+          </Paper>
+        )}
 
-        <TableContainer component={Paper} sx={{ boxShadow:3 }}>
-          <Table>
+        <TableContainer 
+          component={Paper} 
+          sx={{ 
+            boxShadow: 3,
+            overflowX: 'auto',
+            maxWidth: '100%',
+          }}
+        >
+          <Table sx={{ minWidth: 650 }}>
             <TableHead>
-              <TableRow sx={{ backgroundColor:'#1976d2' }}>
-                <TableCell sx={{ color:'white', fontWeight:'bold' }}>Port</TableCell>
-                <TableCell sx={{ color:'white', fontWeight:'bold' }}>Pin #</TableCell>
-                <TableCell sx={{ color:'white', fontWeight:'bold' }}>Detected?</TableCell>
-                <TableCell sx={{ color:'white', fontWeight:'bold' }}>Sensor</TableCell>
+              <TableRow>
+                <TableCell>Connection Port</TableCell>
+                <TableCell>GPIO Pin</TableCell>
+                <TableCell>Device Detected</TableCell>
+                <TableCell>Sensor Type</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {/* Analog JST ports */}
-              {ANALOG_PORTS.map(({ label, pin, key }) => {
+              {ANALOG_PORTS.filter(({ label, key }) => {
+                if (!searchFilter) return true;
+                const filter = searchFilter.toLowerCase();
+                const assignment = assignments[key] || '';
+                return label.toLowerCase().includes(filter) || 
+                       key.toLowerCase().includes(filter) ||
+                       assignment.toLowerCase().includes(filter);
+              }).map(({ label, pin, key }) => {
                 const entry = scan.analogPins.find(p => p.pin === pin);
                 const detected = entry?.detected ?? false;
                 return (
-                  <TableRow key={key} sx={{ opacity: detected ? 1 : 0.4 }}>
-                    <TableCell>{label}</TableCell>
-                    <TableCell>{pin}</TableCell>
+                  <TableRow 
+                    key={key} 
+                    sx={{ 
+                      opacity: detected ? 1 : 0.5,
+                      '&:hover': { backgroundColor: 'action.hover' },
+                      transition: 'background-color 0.2s',
+                    }}
+                  >
+                    <TableCell sx={{ fontWeight: 500 }}>{label}</TableCell>
+                    <TableCell sx={{ fontFamily: 'monospace', color: 'text.secondary' }}>{pin}</TableCell>
                     <TableCell>
-                      <Chip label={detected ? 'Yes' : 'No'}
-                            color={detected ? 'success' : 'default'} />
+                      <Chip 
+                        label={detected ? 'Detected' : 'Not Detected'}
+                        color={detected ? 'success' : 'default'}
+                        size="small"
+                        variant={detected ? 'filled' : 'outlined'}
+                      />
                     </TableCell>
                     <TableCell>
                       <Select
@@ -216,6 +322,7 @@ const Devices: FC = () => {
                         onChange={e => handleChange(key, e.target.value as string)}
                         disabled={!detected}
                         fullWidth
+                        size="small"
                       >
                         {SENSOR_TYPES.map(t => (
                           <MenuItem key={t.value} value={t.value}>
@@ -229,16 +336,34 @@ const Devices: FC = () => {
               })}
 
               {/* Digital JST ports */}
-              {DIGITAL_PORTS.map(({ label, pin, key }) => {
+              {DIGITAL_PORTS.filter(({ label, key }) => {
+                if (!searchFilter) return true;
+                const filter = searchFilter.toLowerCase();
+                const assignment = assignments[key] || '';
+                return label.toLowerCase().includes(filter) || 
+                       key.toLowerCase().includes(filter) ||
+                       assignment.toLowerCase().includes(filter);
+              }).map(({ label, pin, key }) => {
                 const entry = scan.digitalPins.find(p => p.pin === pin);
                 const detected = entry?.detected ?? false;
                 return (
-                  <TableRow key={key} sx={{ opacity: detected ? 1 : 0.4 }}>
-                    <TableCell>{label}</TableCell>
-                    <TableCell>{pin}</TableCell>
+                  <TableRow 
+                    key={key} 
+                    sx={{ 
+                      opacity: detected ? 1 : 0.5,
+                      '&:hover': { backgroundColor: 'action.hover' },
+                      transition: 'background-color 0.2s',
+                    }}
+                  >
+                    <TableCell sx={{ fontWeight: 500 }}>{label}</TableCell>
+                    <TableCell sx={{ fontFamily: 'monospace', color: 'text.secondary' }}>{pin}</TableCell>
                     <TableCell>
-                      <Chip label={detected ? 'Yes' : 'No'}
-                            color={detected ? 'success' : 'default'} />
+                      <Chip 
+                        label={detected ? 'Detected' : 'Not Detected'}
+                        color={detected ? 'success' : 'default'}
+                        size="small"
+                        variant={detected ? 'filled' : 'outlined'}
+                      />
                     </TableCell>
                     <TableCell>
                       <Select
@@ -246,6 +371,7 @@ const Devices: FC = () => {
                         onChange={e => handleChange(key, e.target.value as string)}
                         disabled={!detected}
                         fullWidth
+                        size="small"
                       >
                         {SENSOR_TYPES.map(t => (
                           <MenuItem key={t.value} value={t.value}>
@@ -260,23 +386,47 @@ const Devices: FC = () => {
 
               {/* I²C sockets */}
               <TableRow>
-                <TableCell colSpan={4}
-                           sx={{ backgroundColor:'#eee', fontStyle:'italic' }}>
-                  I²C Sockets
+                <TableCell 
+                  colSpan={4}
+                  sx={{ 
+                    backgroundColor: 'primary.dark', 
+                    color: 'primary.contrastText',
+                    fontWeight: 'bold', 
+                    py: 1.5,
+                    fontSize: '0.95rem',
+                    letterSpacing: 0.5,
+                  }}
+                >
+                  I²C Bus Connections
                 </TableCell>
               </TableRow>
-              {I2C_PORTS.map(({label, key}, idx) => {
+              {I2C_PORTS.filter(({ label, key }) => {
+                if (!searchFilter) return true;
+                const filter = searchFilter.toLowerCase();
+                const assignment = assignments[key] || '';
+                return label.toLowerCase().includes(filter) || 
+                       key.toLowerCase().includes(filter) ||
+                       assignment.toLowerCase().includes(filter);
+              }).map(({label, key}, idx) => {
                 const detected = scan.i2cDevices.length > idx;
                 return (
-                  <TableRow key={key}>
-                    <TableCell>{label}</TableCell>
-                    <TableCell>
+                  <TableRow 
+                    key={key}
+                    sx={{ 
+                      '&:hover': { backgroundColor: 'action.hover' },
+                      transition: 'background-color 0.2s',
+                    }}
+                  >
+                    <TableCell sx={{ fontWeight: 500 }}>{label}</TableCell>
+                    <TableCell sx={{ fontFamily: 'monospace', color: 'text.secondary' }}>
                       {detected ? scan.i2cDevices[idx] : '--'}
                     </TableCell>
                     <TableCell>
                       <Chip
-                        label={detected ? 'Yes' : 'No'}
+                        label={detected ? 'Detected' : 'Not Detected'}
                         color={detected ? 'success' : 'default'}
+                        size="small"
+                        variant={detected ? 'filled' : 'outlined'}
                       />
                     </TableCell>
                     <TableCell>
@@ -285,6 +435,7 @@ const Devices: FC = () => {
                         onChange={e => handleChange(key, e.target.value as string)}
                         disabled={!detected}
                         fullWidth
+                        size="small"
                       >
                         {SENSOR_TYPES.map(t => (
                           <MenuItem key={t.value} value={t.value}>
@@ -305,8 +456,67 @@ const Devices: FC = () => {
             Scanning…
           </Typography>
         )}
+
+        <Paper sx={{ mt:4, p:2 }}>
+          <Box sx={{ display:'flex', justifyContent:'space-between', alignItems:'center', mb:2 }}>
+            <Typography variant="h6">Driver Packages</Typography>
+            <Tooltip title="Upload a driver package JSON file to install new sensor drivers">
+              <Button component="label" variant="contained" disabled={packageBusy}>
+                Upload Package
+                <input type="file" hidden accept=".json" onChange={handlePackageUpload} />
+              </Button>
+            </Tooltip>
+          </Box>
+          {packages.length === 0 ? (
+            <Typography color="text.secondary">No packages installed yet.</Typography>
+          ) : (
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Name</TableCell>
+                  <TableCell align="right">Size (bytes)</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {packages.map((pkg) => (
+                  <TableRow key={pkg.name}>
+                    <TableCell>{pkg.name}</TableCell>
+                    <TableCell align="right">{pkg.size.toLocaleString()}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </Paper>
+
+        {/* Reset Confirmation Dialog */}
+        <Dialog
+          open={resetConfirmOpen}
+          onClose={() => setResetConfirmOpen(false)}
+        >
+          <DialogTitle>Confirm Reset</DialogTitle>
+          <DialogContent>
+            <DialogContentText>
+              Are you sure you want to reset all sensor assignments? This action cannot be undone.
+            </DialogContentText>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setResetConfirmOpen(false)}>Cancel</Button>
+            <Button onClick={handleReset} color="error" variant="contained">
+              Reset
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        <SensorWizard
+          open={wizardOpen}
+          onClose={() => setWizardOpen(false)}
+          onComplete={handleWizardComplete}
+          scanResults={scan}
+        />
       </Box>
-    </SnackbarProvider>
+      </SnackbarProvider>
+    </CustomTheme>
   );
 };
 

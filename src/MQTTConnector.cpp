@@ -27,8 +27,8 @@ void MQTTConnector::begin() {
     _prefs.begin("mqtt", false);
     _deviceId = _prefs.getString("device_id", "");
     _deviceApiKey = _prefs.getString("api_key", "");
-    _mqttUsername = _prefs.getString("mqtt_user", "neurogrow_user"); // Default username
-    _mqttPassword = _prefs.getString("mqtt_pass", "neurogrow_pass"); // Default password
+    _mqttUsername = _prefs.getString("mqtt_user", "");
+    _mqttPassword = _prefs.getString("mqtt_pass", "");
     
     // Configure secure client
     _wifiClient.setInsecure(); // For now, skip cert validation

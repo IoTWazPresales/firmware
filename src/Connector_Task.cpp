@@ -3,17 +3,43 @@
 #include <Arduino.h>
 #include <esp_task_wdt.h>
 
+QueueHandle_t gHybridConnectionQueue = nullptr;
+QueueHandle_t gCloudEventQueue = nullptr;
+
 void Connector_Manager(void* parameter) {
   auto* handles = static_cast<ConnectorHandles*>(parameter);
   auto* supa = handles->supabase;
   auto* mq   = handles->mqtt;
-static unsigned long lastRes = 0;
- esp_task_wdt_add(NULL);
-  // If you haven’t already called .begin() on these in setup, do it once here:
-  supa->begin();
-  mq->begin();
+  static unsigned long lastRes = 0;
+  esp_task_wdt_add(NULL);
 
   for (;;) {
+    HybridConnectionCommand cmd;
+    if (gHybridConnectionQueue &&
+        xQueueReceive(gHybridConnectionQueue, &cmd, 0) == pdPASS) {
+      if (strlen(cmd.apiKey) > 0) {
+        Serial.println("🚀 Processing queued hybrid connection request");
+        String apiKey = String(cmd.apiKey);
+        bool httpSuccess = supa->registerWithApiKey(apiKey);
+        if (httpSuccess) {
+          Serial.println("✅ Supabase registration completed from queue");
+          if (mq) {
+            mq->setDeviceCredentials(supa->getDeviceId(), apiKey);
+          }
+        } else {
+          Serial.println("❌ Supabase registration failed from queue");
+        }
+      }
+    }
+
+    CloudEvent cloudEvent;
+    if (gCloudEventQueue &&
+        xQueueReceive(gCloudEventQueue, &cloudEvent, 0) == pdPASS) {
+      if (supa) {
+        supa->handleCloudEvent(cloudEvent);
+      }
+    }
+
     // Primary comms over MQTT:
     if (mq->isConnected()) {
       mq->loop();
@@ -34,6 +60,41 @@ static unsigned long lastRes = 0;
     // feed the watchdog if you have one
     esp_task_wdt_reset();
     // run this every 200ms
-    vTaskDelay(pdMS_TO_TICKS(2000));
+    vTaskDelay(pdMS_TO_TICKS(200));
   }
+}
+
+bool enqueueHybridConnection(const String& apiKey) {
+  if (!gHybridConnectionQueue) {
+    return false;
+  }
+  HybridConnectionCommand cmd{};
+  apiKey.toCharArray(cmd.apiKey, sizeof(cmd.apiKey));
+  BaseType_t res = xQueueSend(gHybridConnectionQueue, &cmd, 0);
+  if (res != pdPASS) {
+    Serial.println("⚠️ Hybrid connection queue full; request dropped");
+    return false;
+  }
+  return true;
+}
+
+bool enqueueSensorSyncEvent(const DynamicJsonDocument& doc) {
+  return enqueueSensorSyncEvent(JsonVariantConst(doc.as<JsonVariantConst>()));
+}
+
+bool enqueueSensorSyncEvent(const JsonVariantConst& variant) {
+  if (!gCloudEventQueue) {
+    return false;
+  }
+  CloudEvent event{};
+  event.type = CloudEventType::SensorSync;
+  // Serialize directly to fixed buffer to avoid String allocation
+  event.length = serializeJson(variant, event.payload, sizeof(event.payload) - 1);
+  event.payload[event.length] = '\0';
+
+  if (xQueueSend(gCloudEventQueue, &event, 0) != pdPASS) {
+    Serial.println("⚠️ Cloud event queue full; sensor sync dropped");
+    return false;
+  }
+  return true;
 }

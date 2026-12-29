@@ -30,6 +30,21 @@
 #include <Preferences.h>
 #include "TaskManager.h"
 #include "Connector_Task.h"
+#include "TelemetryService.h"
+#include "DriverPackageManager.h"
+#include "DriverPackageService.h"
+#include "ManifestService.h"
+#include "AuthMiddleware.h"
+#include "SensorDriverRegistry.h"
+#include "Logger.h"
+#include "WebSocketService.h"
+#include "DeviceScanner.h"
+#include "RateLimiter.h"
+#include "RateLimitMiddleware.h"
+#include "ErrorRecovery.h"
+#include "NetworkResilience.h"
+#include "SensorSubmissionService.h"
+#include "WirelessSensorManager.h"
 
 
 SupabaseConnector supabaseConnector;
@@ -56,20 +71,22 @@ WiFiScanner            wifiScanner(&server);
 SystemStatus           systemStatus(&server);
 FactoryResetService    factoryResetService(&server, &LittleFS);
 SensorEndpoints        endpoints(&server, &sensorManager,&supabaseConnector);
-SensorDataCollector    dataCollector(
-    sensorManager.getFirstPH(),
-    sensorManager.getFirstTemperatureSensor(),
-    sensorManager.getFirstDHT11(),
-    sensorManager.getFirstMoistureSensor(),
-    sensorManager.getFirstRTC(),
-    sensorManager.getFirstTDS(),
-    sensorManager.getFirstAtmosphereSensor()
-);
-DataLogger             dataLogger(&fileSystem, &dataCollector, &server);
+// dataCollector will be initialized in setup() after sensorManager.begin()
+SensorDataCollector*   dataCollector = nullptr;
+DataLogger*            dataLogger = nullptr;
 OTAHandler             otaHandler;
+TelemetryService       telemetryService(&server);
+DriverPackageManager   driverPackageManager(&LittleFS);
+DriverPackageService   driverPackageService(&server, &driverPackageManager, &LittleFS);
+ManifestService        manifestService(&server, &sensorManager);
+WebSocketService       webSocketService(&server, &sensorManager);
+SensorSubmissionService sensorSubmissionService(&server);
+
+// Rate limiting (60 requests per minute per IP)
+RateLimiter            apiRateLimiter(60, 60000);
+RateLimiter            sensorRateLimiter(120, 60000); // More lenient for sensor endpoints
 
 
-const char* otaPassword = "0611401627";
 
 
 void clearSupabaseCredentials() {
@@ -82,20 +99,24 @@ void clearSupabaseCredentials() {
 }
 void setup() {
     Serial.begin(115200);
-    Serial.setDebugOutput(true);
-    delay(1000);
-      // ─── TASK WATCHDOG ──────────────────────────────────────────────
-    // 10-second timeout, panic=true will abort() on timeout
-    esp_task_wdt_init(10, /* panic */ true);
-    esp32React.begin();
+    delay(2000);
+    Serial.println("Boot");
+    Serial.flush();
     
-
-    // ─── Mount LittleFS ───────────────────────────────────────────
+    Logger::setLevel(LogLevel::INFO);
+    
+    esp_task_wdt_init(30, /* panic */ false);
+    
     bool littlefsMounted = LittleFS.begin(true);
     if (!littlefsMounted) {
-        Serial.println("LittleFS Mount Failed");
-    } else {
-        Serial.println("LittleFS Mounted Successfully");
+        Serial.println("FS fail");
+        Serial.flush();
+    }
+    
+    // ErrorRecovery needs LittleFS to be mounted before accessing it
+    ErrorRecovery::restoreCriticalState();
+    ErrorRecovery::saveCriticalState();
+    // esp32React.begin() is called later after LittleFS is mounted (Preferences needs it)
         
         if (!LittleFS.exists("/config.json")) {
             fileSystem.writeFile(LittleFS, "/config.json", "{}");
@@ -111,65 +132,81 @@ void setup() {
             fileSystem.writeFile(LittleFS, "/sensor_data.json", "{}");
         }
         
-        // 1) Serve only your JS/CSS folders statically:
-        server.serveStatic("/static/js/",  LittleFS, "/static/js/");
-        server.serveStatic("/static/css/", LittleFS, "/static/css/");
-
-        // 2) Serve index.html at the root path
-        server.on("/", HTTP_GET, [](AsyncWebServerRequest *request) {
-            request->send(LittleFS, "/index.html", "text/html");
-        });
-    }
-      
-     
-      delay(1000);
-       
-Wire.begin(21, 22);
-    // Initialize relay controrelayControl.begin();  // no more setSensorManager
-    
-     
-    
-   
-   
-
-        // Cloud Registration Endpoint
-   // NEW: Direct API key registration endpoint
-    server.on("/connect", HTTP_POST, [](AsyncWebServerRequest *request) {
-        String apiKey = "";
-        if (request->hasArg("api_key")) {
-            apiKey = request->arg("api_key");
+        // Ensure directories exist
+        if (!LittleFS.exists("/manifests")) {
+            File test = LittleFS.open("/manifests/.keep", "w");
+            if (test) { test.close(); LittleFS.remove("/manifests/.keep"); }
+        }
+        if (!LittleFS.exists("/drivers")) {
+            File test = LittleFS.open("/drivers/.keep", "w");
+            if (test) { test.close(); LittleFS.remove("/drivers/.keep"); }
+        }
+        if (!LittleFS.exists("/submissions")) {
+            File test = LittleFS.open("/submissions/.keep", "w");
+            if (test) { test.close(); LittleFS.remove("/submissions/.keep"); }
+        }
+        if (!LittleFS.exists("/config")) {
+            File test = LittleFS.open("/config/.keep", "w");
+            if (test) { test.close(); LittleFS.remove("/config/.keep"); }
         }
         
-        Serial.println("=== DEVICE CONNECTION REQUEST ===");
-        Serial.println("API key received: " + apiKey.substring(0, 15) + "...");
+        // Serve static files - map /static/* requests to root files
+        // The build process puts files in root, but browser requests /static/*
+        // Map /static/ to root of LittleFS so /static/main.b0b7b627.js -> /main.b0b7b627.js
+        server.serveStatic("/static/", LittleFS, "/");
         
-        if (apiKey.length() == 0) {
+        // Serve root-level files directly
+        server.serveStatic("/favicon.ico", LittleFS, "/favicon.ico");
+        server.serveStatic("/manifest.json", LittleFS, "/manifest.json");
+        server.serveStatic("/manifest12.json", LittleFS, "/manifest12.json");
+        server.serveStatic("/robots.txt", LittleFS, "/robots.txt");
+        server.serveStatic("/logo192.png", LittleFS, "/logo192.png");
+        server.serveStatic("/FissionLogo_SkyBlue.png", LittleFS, "/FissionLogo_SkyBlue.png");
+        
+        // Fallback: serve JS/CSS files from root if requested from root (without /static/)
+        server.serveStatic("/*.js", LittleFS, "/", "text/javascript");
+        server.serveStatic("/*.css", LittleFS, "/", "text/css");
+        server.serveStatic("/*.png", LittleFS, "/", "image/png");
+        server.serveStatic("/*.jpg", LittleFS, "/", "image/jpeg");
+        server.serveStatic("/*.ico", LittleFS, "/", "image/x-icon");
+
+        if (!LittleFS.exists("/index.html")) {
+            Serial.println("⚠️ index.html missing from filesystem");
+        }
+    
+    DefaultHeaders::Instance().addHeader("Access-Control-Allow-Origin", "*");
+    DefaultHeaders::Instance().addHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, x-device-api-key, X-Device-Api-Key");
+    DefaultHeaders::Instance().addHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+
+    // Cloud Registration Endpoint
+    server.on("/connect", HTTP_POST, [](AsyncWebServerRequest *request) {
+        String apiKey;
+        if (request->hasArg("api_key")) {
+            apiKey = request->arg("api_key");
+        } else if (request->hasParam("api_key", true)) {
+            apiKey = request->getParam("api_key", true)->value();
+        }
+
+        apiKey.trim();
+
+        Serial.println("=== DEVICE CONNECTION REQUEST ===");
+        if (apiKey.length() > 0) {
+            Serial.println("API key received: " + apiKey.substring(0, 15) + "...");
+        }
+
+        if (apiKey.isEmpty()) {
             Serial.println("❌ Connection failed: Missing API key");
             request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Missing API key\"}");
             return;
         }
-        
-        // Respond immediately to avoid timeout
-        request->send(200, "application/json", "{\"status\":\"processing\",\"message\":\"Validating API key...\"}");
-        request->send(200, "application/json", "{\"status\":\"processing\",\"message\":\"Validating API key and setting up MQTT...\"}");
 
-        // Register with API key in background
-         Serial.println("🚀 Starting hybrid connection process...");
-        bool httpSuccess = supabaseConnector.registerWithApiKey(apiKey);
-        
-        if (httpSuccess) {
-            Serial.println("✅ HTTP registration successful!");
-            
-            // Now set up MQTT with the same credentials
-            String deviceId = "dev_" + WiFi.macAddress();
-            deviceId.replace(":", "");
-            
-            mqttConnector.setDeviceCredentials(deviceId, apiKey);
-            Serial.println("✅ MQTT credentials configured!");
-            Serial.println("🎉 Hybrid connection established (HTTP + MQTT)");
-        } else {
-           Serial.println("❌ Hybrid connection failed");
+        if (!enqueueHybridConnection(apiKey)) {
+            Serial.println("❌ Unable to queue hybrid connection request");
+            request->send(503, "application/json", "{\"status\":\"error\",\"message\":\"Device busy, retry\"}");
+            return;
         }
+
+        request->send(202, "application/json", "{\"status\":\"queued\",\"message\":\"Connection request accepted\"}");
     });
     server.on("/disconnect", HTTP_POST, [](AsyncWebServerRequest *request) {
    Serial.println("=== HYBRID DEVICE DISCONNECT REQUEST ===");        
@@ -190,7 +227,11 @@ Wire.begin(21, 22);
         
         request->send(200, "application/json", "{\"status\":\"success\",\"message\":\"Device disconnected and credentials cleared\"}");
     });
-    // Fallback for 404: if it’s an API route, return 404; else serve index.html for SPA routing
+    
+    // ESP32React handles CORS headers, but we need to call begin() after LittleFS is mounted
+    esp32React.begin();
+    
+    // Fallback for 404: if it's an API route, return 404; else serve index.html for SPA routing
     server.onNotFound([](AsyncWebServerRequest *request){
         String url = request->url();
         if (url.startsWith("/api/")) {
@@ -201,26 +242,75 @@ Wire.begin(21, 22);
         }
     });
 
-    // Enable CORS preflight handling
-    server.on("/*", HTTP_OPTIONS, [](AsyncWebServerRequest *request) {
-        request->send(200);
-    });
-  
+    // The TCP/IP stack must be up before server.begin(). WiFiSettingsService
+    // owns the setup access point and the station connection from here on.
+    WiFi.mode(WIFI_AP_STA);
+    delay(100);
+    
+    // Initialize WiFiStatus event handlers after WiFi is initialized
+    wifiStatus.begin();
+
+    wifiScanner.begin();
+    wifiScanner.preScanNetworks();
+    
+    wifiSettingsService.begin();
+    
+    server.begin();
    
     taskManager.begin();
-    Serial.println("=== HYBRID DEVICE READY ===");
-    Serial.println("Device MAC: " + WiFi.macAddress());
-    Serial.println("Local IP: " + WiFi.localIP().toString());
-    Serial.println("💡 Communication modes:");
-    Serial.println("   📡 HTTP: Device registration & fallback");
-    Serial.println("   🔗 MQTT: Real-time sensor data & relay control");
-    Serial.println("   🌉 Bridge: MQTT ↔ Supabase synchronization");
+    
+    dataCollector = new SensorDataCollector(
+        sensorManager.getFirstPH(),
+        sensorManager.getFirstTemperatureSensor(),
+        sensorManager.getFirstDHT11(),
+        sensorManager.getFirstMoistureSensor(),
+        sensorManager.getFirstRTC(),
+        sensorManager.getFirstTDS(),
+        sensorManager.getFirstAtmosphereSensor()
+    );
+    dataLogger = new DataLogger(&fileSystem, dataCollector, &server);
+    
+    // Auto-detect sensors if config is empty
+    DynamicJsonDocument cfg(512);
+    File f = LittleFS.open("/config.json", "r");
+    bool configEmpty = true;
+    if (f && f.size() > 0) {
+        deserializeJson(cfg, f);
+        f.close();
+        configEmpty = cfg.size() == 0;
+    }
+    
+    if (configEmpty) {
+        try {
+            sensorManager.autoDetectSensors(&scanner);
+            sensorManager.loadConfig(); // Reload after auto-detection
+        } catch (...) {
+            ErrorRecovery::logError(ErrorSeverity::WARNING, "SensorManager", "Auto-detection failed, continuing with empty config");
+        }
+    }
+    
+    webSocketService.begin();
+    sensorSubmissionService.begin();
+    driverPackageService.begin();  // Initialize after LittleFS is mounted
+    scannerEndpoints.begin();  // Initialize routes after LittleFS is mounted
+    WirelessSensorManager::begin();
+    
+    Serial.println("Ready");
+    Serial.flush();
 }
 
 void loop() {
-
-
-    //esp32React.loop();
-    //sensorManager.loop();
-   
+    esp32React.loop();
+    webSocketService.loop();
+    WirelessSensorManager::loop();
+    wifiSettingsService.loop();  // Handle WiFi connection/AP mode
+    
+    // Periodic state save (every 5 minutes)
+    static unsigned long lastStateSave = 0;
+    if (millis() - lastStateSave >= 300000) {
+        ErrorRecovery::saveCriticalState();
+        lastStateSave = millis();
+    }
+    
+    vTaskDelay(pdMS_TO_TICKS(100));  // Increased from 25ms to 100ms (10Hz instead of 40Hz)
 }

@@ -1,14 +1,16 @@
 
 #include "SupabaseConnector.h"
 #include "SensorManager.h"
+#include "Connector_Task.h"
 
-SupabaseConnector::SupabaseConnector() {
-    _supabaseUrl = "https://hpywapfxlbbcjjhzcyqm.supabase.co";
-    _lastSync = 0;
-    _lastPoll = 0;
-    _lastStatusUpdate = 0;
-    _sensorManager = nullptr;
-    _isRequestInProgress = false;
+SupabaseConnector::SupabaseConnector() 
+    : _supabaseUrl("https://hpywapfxlbbcjjhzcyqm.supabase.co"),
+      _lastSync(0),
+      _lastPoll(0),
+      _lastStatusUpdate(0),
+      _sensorManager(nullptr),
+      _isRequestInProgress(false),
+      _networkResilience(1000, 60000, 2.0f) {
 }
 
 void SupabaseConnector::begin() {
@@ -43,6 +45,11 @@ void SupabaseConnector::loop() {
         return;
     }
     
+    // Check network resilience before attempting operations
+    if (!_networkResilience.shouldRetry()) {
+        return; // Still in backoff period
+    }
+    
     unsigned long currentTime = millis();
     
     // Stagger operations to prevent simultaneous SSL connections
@@ -50,66 +57,62 @@ void SupabaseConnector::loop() {
     
     // Priority 1: Update device status every 2 minutes (less frequent)
     if (currentTime - _lastStatusUpdate >= 120000) { // 2 minutes
-        updateDeviceStatus();
+        if (updateDeviceStatus()) {
+            _networkResilience.recordSuccess();
+        } else {
+            _networkResilience.recordFailure();
+        }
         _lastStatusUpdate = currentTime;
         return; // Exit to prevent other operations this cycle
     }
     
     // Priority 2: Sync sensor data every 30 seconds (less frequent)
     if (currentTime - _lastSync >= 30000) { // 30 seconds
-        collectAndSyncSensorData();
+        if (collectAndSyncSensorData()) {
+            _networkResilience.recordSuccess();
+        } else {
+            _networkResilience.recordFailure();
+        }
         _lastSync = currentTime;
         return; // Exit to prevent other operations this cycle
     }
     
     // Priority 3: Poll for relay commands every 15 seconds (less frequent)
     if (currentTime - _lastPoll >= 15000) { // 15 seconds
-        pollRelayCommands();
+        if (pollRelayCommands()) {
+            _networkResilience.recordSuccess();
+        } else {
+            _networkResilience.recordFailure();
+        }
         _lastPoll = currentTime;
         return; // Exit to prevent other operations this cycle
     }
 }
 
-void SupabaseConnector::collectAndSyncSensorData() {
+bool SupabaseConnector::collectAndSyncSensorData() {
     if (!_sensorManager || _isRequestInProgress) {
         Serial.println("⚠️ No SensorManager available or request in progress");
-        return;
+        return false;
     }
     
     Serial.println("🔄 Collecting sensor data for Supabase sync...");
     
     // Create sensor data JSON
-    DynamicJsonDocument jsonDoc(JSON_OBJECT_SIZE(15) + 300);
+    DynamicJsonDocument jsonDoc(1536);
+    JsonObject root = jsonDoc.to<JsonObject>();
+    _sensorManager->fillNumericJson(root);
 
-    // Pull current sensor values through the SensorManager
-    auto* tempSensor = _sensorManager->getFirstTemperatureSensor();
-    auto* phSensor = _sensorManager->getFirstPH();
-    auto* dhtSensor = _sensorManager->getFirstDHT11();
-    auto* moistureSensor = _sensorManager->getFirstMoistureSensor();
-    auto* tdsSensor = _sensorManager->getFirstTDS();
-    auto* rtc = _sensorManager->getFirstRTC();
-    auto* atmosphere = _sensorManager->getFirstAtmosphereSensor();
-    auto* npk = _sensorManager->getFirstNPKSensor();
+    if (root.size() == 0) {
+        Serial.println("⚠️ No numeric sensor data available for Supabase sync");
+        return false;
+    }
 
-    jsonDoc["temperature"] = tempSensor ? tempSensor->getTemperature() : -1;
-    jsonDoc["ph"] = npk ? npk->getPHSoil() : (phSensor ? phSensor->getPH() : -1);
-    jsonDoc["humidity"] = dhtSensor ? dhtSensor->getHumidity() : -1;
-    jsonDoc["airtemp"] = dhtSensor ? dhtSensor->getAirTemperature() : -1;
-    jsonDoc["moisture"] = moistureSensor ? moistureSensor->getMoisture() : -1;
-    jsonDoc["tdsSens"] = tdsSensor ? tdsSensor->getTDS() : -1;
-    jsonDoc["airquality"] = atmosphere ? atmosphere->getAirQuality() : -1;
-    jsonDoc["TVOC"] = atmosphere ? atmosphere->getTVOC() : -1;
-    jsonDoc["CO2"] = atmosphere ? atmosphere->getCO2() : -1;
-    jsonDoc["real"] = rtc ? rtc->getRTC() : "N/A";
-    jsonDoc["nitro"] = npk ? npk->getNitrogen() : -1;
-    jsonDoc["potas"] = npk ? npk->getPotassium() : -1;
-    jsonDoc["phos"] = npk ? npk->getPhosphorus() : -1;
-    jsonDoc["soilph"] = npk ? npk->getPHSoil() : -1;
-    jsonDoc["lux"] = 0; // Simplified for now
-    jsonDoc["total"] = 0; // Simplified for now
-
-    // Now sync this data to Supabase
-    syncSensorData(jsonDoc);
+    if (!enqueueSensorSyncEvent(jsonDoc)) {
+        Serial.println("⚠️ Failed to enqueue sensor sync event");
+        return false;
+    }
+    
+    return true;
 }
 
 bool SupabaseConnector::registerWithApiKey(const String& apiKey) {
@@ -118,7 +121,7 @@ bool SupabaseConnector::registerWithApiKey(const String& apiKey) {
         return false;
     }
     
-    Serial.println("🔄 Validating API key: " + apiKey.substring(0, 15) + "...");
+    Serial.printf("🔄 Validating API key: %.15s...\n", apiKey.c_str());
     
     // First validate the API key
     if (!validateApiKey(apiKey)) {
@@ -231,14 +234,18 @@ void SupabaseConnector::storeCredentials(const String& deviceId, const String& a
 }
 
 void SupabaseConnector::syncSensorData(const DynamicJsonDocument& sensorData) {
+    String payload = formatSensorDataForSupabase(sensorData);
+    syncSensorData(payload);
+}
+
+void SupabaseConnector::syncSensorData(const String& payload) {
     if (!isConnected() || _isRequestInProgress) {
         Serial.println("❌ Cannot sync sensor data - not connected or request in progress");
         return;
     }
-    
-    String payload = formatSensorDataForSupabase(sensorData);
+
     Serial.println("🔄 Syncing sensor data to Supabase...");
-    
+
     if (makeRequest("/functions/v1/esp32-sensor-data", "POST", payload)) {
         Serial.println("✅ Sensor data synced to Supabase successfully!");
     } else {
@@ -288,7 +295,7 @@ bool SupabaseConnector::pollRelayCommands() {
     
     if (httpCode == 200) {
         String response = _http.getString();
-        Serial.println("📥 Polled relay commands from Supabase: " + response);
+        Serial.printf("📥 Polled relay commands from Supabase: %s\n", response.c_str());
         hasCommands = response.length() > 10; // Basic check for valid JSON
     } else if (httpCode != -11 && httpCode != -4) { // Don't log timeout/connection errors
         Serial.printf("❌ Failed to poll relay commands: %d\n", httpCode);
@@ -299,8 +306,8 @@ bool SupabaseConnector::pollRelayCommands() {
     return hasCommands;
 }
 
-void SupabaseConnector::updateDeviceStatus() {
-    if (!isConnected() || _isRequestInProgress) return;
+bool SupabaseConnector::updateDeviceStatus() {
+    if (!isConnected() || _isRequestInProgress) return false;
     
     Serial.println("🔄 Updating device status to ONLINE...");
     
@@ -326,7 +333,9 @@ void SupabaseConnector::updateDeviceStatus() {
     serializeJson(doc, payload);
     
     int httpCode = _http.POST(payload);
-    if (httpCode >= 200 && httpCode < 300) {
+    bool success = (httpCode >= 200 && httpCode < 300);
+    
+    if (success) {
         Serial.println("✅ Device status updated to ONLINE successfully!");
     } else if (httpCode != -11 && httpCode != -4) {
         String errorResponse = _http.getString();
@@ -335,6 +344,7 @@ void SupabaseConnector::updateDeviceStatus() {
     
     _http.end();
     _isRequestInProgress = false;
+    return success;
 }
 
 void SupabaseConnector::updateDeviceStatusOffline() {
@@ -416,7 +426,7 @@ bool SupabaseConnector::makeRequest(const String& endpoint, const String& method
         if (httpCode == 401) {
             Serial.println("❌ 401 Unauthorized - API key may be invalid or expired");
             String errorResponse = _http.getString();
-            Serial.println("📥 Error response: " + errorResponse);
+            Serial.printf("📥 Error response: %s\n", errorResponse.c_str());
         } else if (httpCode != -11 && httpCode != -4) {
             String errorResponse = _http.getString();
             Serial.printf("❌ Supabase request failed: %d - %s\n", httpCode, errorResponse.c_str());
@@ -431,27 +441,48 @@ bool SupabaseConnector::makeRequest(const String& endpoint, const String& method
 }
 
 String SupabaseConnector::formatSensorDataForSupabase(const DynamicJsonDocument& data) {
-    DynamicJsonDocument formatted(512); // Reduced size
-    
-    // Map essential sensor data to Supabase expected format
-    formatted["temperature"] = data["temperature"];
-    formatted["humidity"] = data["humidity"];
-    formatted["airtemp"] = data["airtemp"];
-    formatted["moisture"] = data["moisture"];
-    formatted["ph"] = data["ph"];
-    formatted["soilph"] = data["soilph"];
-    formatted["airquality"] = data["airquality"];
-    formatted["TVOC"] = data["TVOC"];
-    formatted["CO2"] = data["CO2"];
-    formatted["tdsSens"] = data["tdsSens"];
-    formatted["Lux"] = data["lux"];
-    formatted["real"] = data["real"];
-    formatted["total"] = data["total"];
-    formatted["nitro"] = data["nitro"];
-    formatted["potas"] = data["potas"];
-    formatted["phos"] = data["phos"];
-    
+    DynamicJsonDocument formatted(2048);
+    JsonObject root = formatted.to<JsonObject>();
+    JsonObject values = root.createNestedObject("values");
+
+    JsonObjectConst input = data.as<JsonObjectConst>();
+    if (!input.isNull()) {
+        for (JsonPairConst kv : input) {
+            values[kv.key()] = kv.value();
+            root[kv.key()] = kv.value();
+        }
+    }
+
+    root["device_id"] = _deviceId;
+    root["timestamp"] = millis();
+    root["meta_version"] = 1;
+
+    if (_sensorManager) {
+        JsonArray meta = root.createNestedArray("meta");
+        _sensorManager->describeCapabilities(meta);
+        root["capability_count"] = meta.size();
+    }
+
     String result;
     serializeJson(formatted, result);
     return result;
+}
+
+void SupabaseConnector::handleCloudEvent(const CloudEvent& event) {
+    if (event.length == 0) {
+        return;
+    }
+    switch (event.type) {
+        case CloudEventType::SensorSync: {
+            String payload(event.payload, event.length);
+            syncSensorData(payload);
+            break;
+        }
+        case CloudEventType::RelaySync:
+            // TODO: implement queued relay syncs
+            break;
+        case CloudEventType::Status:
+            // TODO: implement queued status heartbeats
+            break;
+    }
 }

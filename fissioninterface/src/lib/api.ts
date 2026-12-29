@@ -1,13 +1,13 @@
-// One place that talks to the controller. The browser simulator replaces the
-// transport and runs the same firmware core inside the page.
+// One place that talks to the controller. The board simulator replaces the
+// transport and passes the calls to the firmware on its virtual board.
 export type Transport = (method: string, path: string, body: string, token: string) => Promise<{ code: number; body: string }>;
-declare global { interface Window { neurogrowTransport?: Transport; neurogrowSim?: any; neurogrowToken?: (t: string) => void } }
+declare global { interface Window { neurogrowTransport?: Transport; neurogrowStartToken?: string } }
 
 const KEY = 'neurogrow_token';
 let token = '';
 try { token = localStorage.getItem(KEY) || ''; } catch { /* private mode */ }
+token = window.neurogrowStartToken || token;
 export const setToken = (t: string) => { token = t; try { t ? localStorage.setItem(KEY, t) : localStorage.removeItem(KEY); } catch { /* private mode */ } };
-window.neurogrowToken = setToken;
 export const getToken = () => token;
 
 const http: Transport = async (method, path, body, tok) => {

@@ -119,9 +119,9 @@ void BoardHal::recoverBus() {   // a sensor that hangs half way through a byte h
   Wire.begin(BOARD.sda, BOARD.scl, BOARD.mux ? 400000u : 100000u); Wire.setTimeOut(50);
 }
 void BoardHal::resetMux() { expander &= ~(1 << 5); writeExpander(); delayMs(1); expander |= 1 << 5; writeExpander(); recoverBus(); }
-bool BoardHal::i2c(uint8_t ch, uint8_t addr, const uint8_t* w, size_t wn, uint8_t* r, size_t rn) {
+bool BoardHal::muxed(uint8_t ch, uint8_t addr, const uint8_t* w, size_t wn, uint8_t* r, size_t rn) {
   beat = millis();
-  if (ch >= BOARD.i2cPorts || wn > 120 || rn > 128) return false;
+  if (wn > 120 || rn > 128) return false;
   std::lock_guard<std::recursive_mutex> g(i2cMx);
   if (BOARD.mux) {
     // These chips sit in front of the multiplexer, so a sensor with the same address cannot be told apart
@@ -139,6 +139,8 @@ bool BoardHal::i2c(uint8_t ch, uint8_t addr, const uint8_t* w, size_t wn, uint8_
   else if (!ok && (wn || rn)) { if (++_busErrors % 10 == 0) recoverBus(); }
   return ok;
 }
+bool BoardHal::i2c(uint8_t ch, uint8_t addr, const uint8_t* w, size_t wn, uint8_t* r, size_t rn) { return ch < BOARD.i2cPorts && muxed(ch, addr, w, wn, r, rn); }
+bool BoardHal::cardI2c(uint8_t addr, const uint8_t* w, size_t wn, uint8_t* r, size_t rn) { return BOARD.mux && muxed(4, addr, w, wn, r, rn); }
 
 // ------------------------------------------------------------------ RS-485 ---
 size_t BoardHal::modbus(uint8_t bus, uint32_t baud, char parity, const uint8_t* tx, size_t n, uint8_t* rx, size_t max) {

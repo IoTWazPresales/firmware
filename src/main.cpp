@@ -8,6 +8,7 @@
 #include <esp_ota_ops.h>
 #include <esp_task_wdt.h>
 #include "board_hal.h"
+#include "gateway.h"
 #include "net.h"
 #include "radio.h"
 #include "status_leds.h"
@@ -98,6 +99,8 @@ void setup() {
   xTaskCreatePinnedToCore(sensors, "sensors", 12288, nullptr, 4, nullptr, 1);
 #ifndef QEMU
   radio::begin(*ctl);
+#else
+  gateway::begin(*ctl);   // with a stand-in for the card
 #endif
   Serial.println("Ready");
 }

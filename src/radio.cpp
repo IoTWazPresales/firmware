@@ -53,7 +53,7 @@ static void advTask(void*) {
 void begin(Controller& c) {
   ctl = &c;
   airQ = xQueueCreate(12, sizeof(Air));
-  if (esp_now_init() == ESP_OK) { esp_now_register_recv_cb(onAir); hal.onRelay = sendAir; xTaskCreatePinnedToCore(airTask, "relays", 6144, nullptr, 6, nullptr, 0); }
+  if (esp_now_init() == ESP_OK) { esp_now_set_wake_window(65535); esp_now_register_recv_cb(onAir); hal.onRelay = sendAir; xTaskCreatePinnedToCore(airTask, "relays", 6144, nullptr, 6, nullptr, 0); }
   advQ = xQueueCreate(24, sizeof(Adv*)); xTaskCreatePinnedToCore(advTask, "ble in", 6144, nullptr, 2, nullptr, 0);
   NimBLEDevice::init("");
   auto* s = NimBLEDevice::getScan();

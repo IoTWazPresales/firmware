@@ -26,6 +26,7 @@ struct BoardHal : ng::Hal {
 
   int i2cChannels() override { return BOARD.i2cPorts; }
   bool i2c(uint8_t ch, uint8_t addr, const uint8_t* w, size_t wn, uint8_t* r, size_t rn) override;
+  bool cardI2c(uint8_t addr, const uint8_t* w, size_t wn, uint8_t* r, size_t rn);   // on the gateway card
   int modbusBuses() override { return BOARD.rs485Count; }
   size_t modbus(uint8_t bus, uint32_t baud, char parity, const uint8_t* tx, size_t n, uint8_t* rx, size_t max) override;
   int sensorPorts() override { return BOARD.portCount; }
@@ -65,6 +66,7 @@ struct BoardHal : ng::Hal {
   bool measureCurrent(uint8_t ch, float& amps);
   bool writeExpander();
   void resetMux();
+  bool muxed(uint8_t ch, uint8_t addr, const uint8_t* w, size_t wn, uint8_t* r, size_t rn);
   volatile int _expanderFails = 0;
   bool xfer(uint8_t addr, const uint8_t* w, size_t wn, uint8_t* r, size_t rn);   // takes no lock
   void recoverBus();

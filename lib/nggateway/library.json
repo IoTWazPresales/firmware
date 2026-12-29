@@ -1,0 +1,1 @@
+{ "name": "nggateway", "version": "1.0.0", "dependencies": { "ngcore": "*", "sx1302": "*" } }

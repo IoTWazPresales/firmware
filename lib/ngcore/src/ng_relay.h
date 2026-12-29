@@ -31,6 +31,7 @@ class RelayNode {
   void tick(uint64_t nowMs);           // call often; sends the status and enforces the time limit
   void startPairing(uint64_t nowMs) { _pairUntil = nowMs + 120000; _nextSend = 0; }
   bool pairing(uint64_t nowMs) const { return nowMs < _pairUntil; }
+  void sendSoon() { _nextSend = 0; }
   bool inContact(uint64_t nowMs) const { return _lastCmd && nowMs - _lastCmd < 30000; }
   const std::vector<float>& levels() const { return _level; }
  private:

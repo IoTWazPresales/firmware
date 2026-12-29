@@ -1,0 +1,7 @@
+{
+  "name": "sx1302",
+  "version": "2.1.0",
+  "description": "Semtech SX1302 concentrator library with a small port layer instead of Linux drivers",
+  "license": "BSD-3-Clause",
+  "build": { "flags": "-w", "libArchive": true }
+}

@@ -49,6 +49,7 @@ try:
     time.sleep(14)
     s = b.api("GET", "state", None, t); assert s["areas"][0]["stage"] and s["outputs"][0]["on"] is False, s["outputs"]
     print("runs", s["uptimeS"], "s, soil sensor:", s["sensors"][0]["status"], s["sensors"][0].get("error", ""), "| heap", s["system"]["freeHeap"], "| psram", s["system"]["psram"])
+    assert s["wireless"]["lorawan"]["available"], s["wireless"]; print("gateway card (stand-in) runs")
     # The emulator has none of the chips on the board, so this is also the test for a dead I2C bus
     assert any("relays on this board" in a["text"] for a in s["alerts"]), s["alerts"]; print("reports the missing chips and keeps working")
     b.api("POST", "outputs/pump/mode", {"mode": "on", "seconds": 60}, t); time.sleep(3)

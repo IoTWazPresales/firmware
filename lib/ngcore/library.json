@@ -1,0 +1,7 @@
+{
+  "name": "ngcore",
+  "version": "1.0.0",
+  "description": "NeuroGrow control core. Hardware independent: runs on the board, in the simulator and in tests.",
+  "build": { "flags": ["-std=gnu++17"] },
+  "dependencies": [{ "owner": "bblanchon", "name": "ArduinoJson", "version": "^7.2.0" }]
+}

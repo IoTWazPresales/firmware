@@ -1,0 +1,8 @@
+{
+  "name": "ngsim",
+  "version": "1.0.0",
+  "description": "Virtual board and grow room: a Hal with simulated sensors, plants, weather and faults. Not part of the firmware.",
+  "platforms": "native",
+  "build": { "flags": ["-std=gnu++17"] },
+  "dependencies": { "ngcore": "*" }
+}

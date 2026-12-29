@@ -70,7 +70,7 @@ void BoardHal::housekeeping() {
       _expanderFails = fails;
       if (fails > 3) { delayMs(2000); continue; }   // leave the bus to the others
     }
-    if (BOARD.mux) dimmers();
+    if (BOARD.mux && !fails) dimmers();
     if (!BOARD.currentSense || millis() - seen < 400 || millis() - pausedAt < pause) continue;
     seen = millis(); pause = 0;
     for (int ch = 0; ch < 4; ch++) {
@@ -140,7 +140,9 @@ void BoardHal::resetMux() {
   // From v20 on the reset line has its own pin: a sensor that holds the data line down also cuts off the relay chip, which
   // resets the multiplexer on v19
   if (BOARD.muxReset >= 0) { digitalWrite(BOARD.muxReset, LOW); pinMode(BOARD.muxReset, OUTPUT); digitalWrite(BOARD.muxReset, LOW); delayMs(1); digitalWrite(BOARD.muxReset, HIGH); }
-  expander &= ~(1 << 5); writeExpander(); delayMs(1); expander |= 1 << 5; writeExpander(); recoverBus();
+  expander &= ~(1 << 5); bool ok = writeExpander(); if (ok) delayMs(1);
+  expander |= 1 << 5; if (ok) writeExpander();   // no answer: every try costs time, the caller writes it again
+  recoverBus();
 }
 bool BoardHal::muxed(uint8_t ch, uint8_t addr, const uint8_t* w, size_t wn, uint8_t* r, size_t rn) {
   beat = millis();

@@ -1,4 +1,5 @@
 #include "net.h"
+#include <esp_image_format.h>
 #include <ArduinoOTA.h>
 #include <DNSServer.h>
 #include <ESPmDNS.h>
@@ -137,7 +138,9 @@ void loop() {
 void info(JsonObject o) {
   o["version"] = FW_VERSION; o["board"] = BOARD.name; o["freeHeap"] = ESP.getFreeHeap(); o["minHeap"] = ESP.getMinFreeHeap(); o["psram"] = ESP.getPsramSize(); o["freePsram"] = ESP.getFreePsram(); o["maxAlloc"] = ESP.getMaxAllocHeap();
   o["chip"] = ESP.getChipModel(); o["cpuMhz"] = ESP.getCpuFreqMHz(); o["sdk"] = ESP.getSdkVersion(); o["flashSize"] = ESP.getFlashChipSize(); o["flashSpeed"] = ESP.getFlashChipSpeed();
-  static const uint32_t sketch = ESP.getSketchSize(), room = ESP.getFreeSketchSpace(); o["sketchSize"] = sketch; o["sketchFree"] = room;
+  static const uint32_t sketch = [] {      // reads the headers only; ESP.getSketchSize() checks the whole image and holds everything up
+    auto* p = esp_ota_get_running_partition(); esp_partition_pos_t at = {p->address, p->size}; esp_image_metadata_t m = {}; return esp_image_get_metadata(&at, &m) == ESP_OK ? m.image_len : 0u; }();
+  auto* next = esp_ota_get_next_update_partition(nullptr); o["sketchSize"] = sketch; o["sketchFree"] = next ? next->size : 0;
   static const char* const why[] = {"unknown", "power on", "reset pin", "restarted on purpose", "program error", "watchdog", "watchdog", "watchdog", "sleep", "power dip", "sdio"};
   int r = esp_reset_reason(); o["resetReason"] = why[r >= 0 && r <= 10 ? r : 0];
   auto s = o["storage"].to<JsonObject>(); static size_t used, total; static uint32_t at; if (!at || millis() - at > 60000) { used = LittleFS.usedBytes(); total = LittleFS.totalBytes(); at = millis(); }

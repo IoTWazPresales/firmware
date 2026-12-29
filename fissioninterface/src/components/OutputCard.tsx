@@ -4,6 +4,7 @@ import { Output } from '../lib/types';
 import { post } from '../lib/api';
 import { useAction, useStore } from '../lib/store';
 import { duration } from '../lib/format';
+import { LampLevels } from './LightFields';
 import { Dot, Note, Panel, Pick, Sheet } from './ui';
 
 export const outputState = (o: Output) => (o.trip ? 'Locked off' : !o.reachable ? 'No contact' : o.on ? (o.dimmable && o.level < 1 ? `Active, ${Math.round(o.level * 100)}%` : 'Active') : 'Inactive');
@@ -29,7 +30,7 @@ export const OutputSwitch: FC<{ o: Output }> = ({ o }) => {
       </ToggleButtonGroup>
       <Sheet open={ask} onClose={() => setAsk(false)} title={`Switch on ${o.name}`} actions={<><Button onClick={() => setAsk(false)}>Cancel</Button><Button variant="contained" onClick={() => { setAsk(false); set('on', Number(secs) > limit ? limit : Number(secs), level / 100); }}>Switch on</Button></>}>
         <Pick label="For how long" value={times.includes(Number(secs)) ? secs : String(times[times.length - 1] ?? '')} onChange={setSecs} options={times.map((t) => ({ value: String(t), label: duration(t) }))} help="It returns to automatic afterwards. Safety limits still apply." />
-        {o.dimmable && ['light', 'fan'].includes(o.type) && <div><Typography variant="body2" color="text.secondary">Power {level}%</Typography><Slider value={level} min={10} max={100} step={5} onChange={(_, v) => setLevel(v as number)} aria-label="Power" /></div>}
+        {o.dimmable && ['light', 'fan'].includes(o.type) && <div><Typography variant="body2" color="text.secondary">{o.type === 'light' ? 'Brightness' : 'Power'} {level}%</Typography><Slider value={level} min={10} max={100} step={5} onChange={(_, v) => setLevel(v as number)} aria-label="Power" /></div>}
       </Sheet>
     </>
   );
@@ -42,6 +43,7 @@ export const OutputCard: FC<{ o: Output }> = ({ o }) => (
       <Dot tone={o.trip || !o.reachable ? 'bad' : o.on ? 'good' : 'idle'} label={outputState(o)} />
     </Stack>
     <Typography variant="body2" color="text.secondary" sx={{ my: 1, minHeight: 40 }}>{outputNote(o)}</Typography>
+    <LampLevels o={o} />
     <OutputSwitch o={o} />
   </Panel>
 );

@@ -23,7 +23,7 @@ const sentence = (r: Rule, s: State): string => {
   const out = s.outputs.find(o => o.id === r.output)?.name ?? '?', area = s.areas.find(a => a.id === r.area)?.name;
   const ref = r.sensor ? s.sensors.find(x => r.sensor.startsWith(x.id + '.'))?.name : `${what(r)}${area ? ' in ' + area : ''}`;
   const verb = r.block ? 'Never run' : 'Run', u = qUnit(r.quantity);
-  if (r.type === 'light') return `${verb} ${out} from ${r.start} for ${r.useTarget ? 'the hours of the crop stage' : num(r.hours) + ' hours'}.`;
+  if (r.type === 'light') return `${verb} ${out} from ${r.start} for ${r.useTarget ? 'the hours of the crop stage' : num(r.hours) + ' hours'}${r.fadeM ? `, with ${r.fadeM} minutes of sunrise and sunset` : ''}${r.level < 1 ? `, at ${Math.round(r.level * 100)}% brightness` : ''}.`;
   if (r.type === 'interval') return `${verb} ${out} for ${duration(r.runS)} every ${duration(r.everyS)}.`;
   if (r.type === 'times') return `${verb} ${out} for ${duration(r.runS)} at ${r.times.join(', ')}${r.days.length < 7 ? ' on ' + r.days.map(d => DAYS[d]).join(', ') : ''}.`;
   const lim = r.useTarget ? `the crop's ${r.below ? 'lowest' : 'highest'} value` : `${num(r.on)} ${u}`;
@@ -34,7 +34,7 @@ const sentence = (r: Rule, s: State): string => {
 const Form: FC<{ rule?: Rule; onClose: () => void }> = ({ rule, onClose }) => {
   const { state } = useStore();
   const { run, busy } = useAction();
-  const [f, setF] = useState<any>(rule ?? { type: '', name: '', area: state.areas.length === 1 ? state.areas[0].id : '', output: '', enabled: true, block: false, below: true, useTarget: true, quantity: '', sensor: '', on: null, off: null, onLoss: 'off', runS: 30, everyS: 3600, maxPerDay: 10, start: '06:00', hours: 18, dliStop: null, times: ['08:00'], days: [0, 1, 2, 3, 4, 5, 6], when: '', conds: [], level: 1 });
+  const [f, setF] = useState<any>(rule ?? { type: '', name: '', area: state.areas.length === 1 ? state.areas[0].id : '', output: '', enabled: true, block: false, below: true, useTarget: true, quantity: '', sensor: '', on: null, off: null, onLoss: 'off', runS: 30, everyS: 3600, maxPerDay: 10, start: '06:00', hours: 18, fadeM: 0, dliStop: null, times: ['08:00'], days: [0, 1, 2, 3, 4, 5, 6], when: '', conds: [], level: 1 });
   const [ask, setAsk] = useState(false);
   const set = (p: any) => setF({ ...f, ...p });
   const area = state.areas.find(a => a.id === f.area), out = state.outputs.find(o => o.id === f.output);
@@ -44,14 +44,14 @@ const Form: FC<{ rule?: Rule; onClose: () => void }> = ({ rule, onClose }) => {
   const unit = qUnit(f.quantity);
   if (!f.type) return <Sheet open title="What should it do?" onClose={onClose} actions={<Button onClick={onClose}>Cancel</Button>}>{TYPES.map(t => <Choice key={t.id} title={t.title} text={t.text} onClick={() => set({ type: t.id, below: t.id !== 'dose', ...(t.id === 'dose' ? { runS: 2, everyS: 900 } : t.id === 'times' || t.id === 'interval' ? { runS: 300 } : {}) })} />)}</Sheet>;
   const save = async () => {
-    const b: any = {}; for (const k of ['name', 'area', 'output', 'type', 'enabled', 'block', 'below', 'useTarget', 'quantity', 'sensor', 'on', 'off', 'onLoss', 'runS', 'everyS', 'maxPerDay', 'start', 'hours', 'dliStop', 'times', 'days', 'when', 'conds', 'level']) b[k] = f[k];
+    const b: any = {}; for (const k of ['name', 'area', 'output', 'type', 'enabled', 'block', 'below', 'useTarget', 'quantity', 'sensor', 'on', 'off', 'onLoss', 'runS', 'everyS', 'maxPerDay', 'start', 'hours', 'fadeM', 'dliStop', 'times', 'days', 'when', 'conds', 'level']) b[k] = f[k];
     b.window = f.window ?? ['', ''];
     if (['interval', 'times'].includes(f.type)) b.useTarget = false;
     if (await run(() => post(rule ? 'rules/' + rule.id : 'rules', b), 'Saved')) onClose();
   };
   const outs = state.outputs.filter(o => f.type !== 'dose' || o.type === 'doser' || o.id === f.output);
   return <Sheet open title={rule ? rule.name : TYPES.find(t => t.id === f.type)!.title} onClose={onClose} actions={<>{rule ? <Button color="error" sx={{ mr: 'auto' }} onClick={() => setAsk(true)}>Remove</Button> : <Button sx={{ mr: 'auto' }} onClick={() => set({ type: '' })}>Back</Button>}<Button onClick={onClose}>Cancel</Button><Button variant="contained" disabled={busy || !f.output} onClick={save}>Save</Button></>}>
-    <Row><Pick label="Device" value={f.output} onChange={output => set({ output })} options={outs.map(o => ({ value: o.id, label: o.name }))} help={outs.length ? undefined : f.type === 'dose' ? 'Add a dosing pump on the Control Panel first.' : 'Add a device on the Control Panel first.'} /><Pick label="Grow area" value={f.area || 'none'} onChange={v => set({ area: v === 'none' ? '' : v })} options={[...state.areas.map(a => ({ value: a.id, label: a.name })), { value: 'none', label: 'None' }]} /></Row>
+    <Row><Pick label="Device" value={f.output} onChange={output => { const a = state.outputs.find(o => o.id === output)?.areas; set({ output, ...(!f.area && a?.length ? { area: a[0] } : {}) }); }} options={outs.map(o => ({ value: o.id, label: o.name }))} help={outs.length ? undefined : f.type === 'dose' ? 'Add a dosing pump on the Control Panel first.' : 'Add a device on the Control Panel first.'} /><Pick label="Grow area" value={f.area || 'none'} onChange={v => set({ area: v === 'none' ? '' : v })} options={[...state.areas.map(a => ({ value: a.id, label: a.name })), { value: 'none', label: 'None' }]} /></Row>
     {senses && <>
       <Row><Pick label="Measure" value={f.quantity} onChange={quantity => set({ quantity, sensor: '' })} options={quantities} />
         <Pick label="From" value={f.sensor || 'area'} onChange={v => set({ sensor: v === 'area' ? '' : v })} options={[{ value: 'area', label: 'All sensors in the area' }, ...state.sensors.flatMap(s => s.values.filter(v => v.quantity === f.quantity).map(v => ({ value: s.id + '.' + v.id, label: 'Only ' + s.name })))]} /></Row>
@@ -64,6 +64,7 @@ const Form: FC<{ rule?: Rule; onClose: () => void }> = ({ rule, onClose }) => {
       <Text label="Lights on at" type="time" value={f.start} onChange={start => set({ start })} />
       <FormControlLabel control={<Switch checked={f.useTarget} onChange={e => set({ useTarget: e.target.checked })} />} label="Take the hours from the crop stage" />
       {!f.useTarget && <Num label="Hours of light" value={f.hours} onChange={hours => set({ hours })} min={0} max={24} />}
+      {out?.dimmable && !f.block && <Row><Num label="Sunrise and sunset" unit="min" value={f.fadeM} onChange={fadeM => set({ fadeM: fadeM ?? 0 })} min={0} max={180} help="Fades in and out within the hours of light" /><Num label="Brightness" unit="%" value={Math.round(f.level * 100)} onChange={v => set({ level: (v ?? 100) / 100 })} min={1} max={100} /></Row>}
       <Num label="Stop early at a daily light total of" unit="mol/m²" value={f.dliStop} onChange={dliStop => set({ dliStop })} help="Optional. Needs a light sensor, saves power on sunny days." />
     </>}
     {(f.type === 'interval' || f.type === 'times' || f.type === 'dose') && <Row><Num label={f.type === 'dose' ? 'One dose' : 'Run for'} unit="s" value={f.runS} onChange={runS => set({ runS })} min={1} help={out?.maxOnS ? `${out.name} may run up to ${out.maxOnS} s` : undefined} />
@@ -78,7 +79,7 @@ const Form: FC<{ rule?: Rule; onClose: () => void }> = ({ rule, onClose }) => {
       <Row><Text label="Only from" type="time" value={f.window?.[0] ?? ''} onChange={v => set({ window: v || f.window?.[1] ? [v, f.window?.[1] ?? ''] : undefined })} /><Text label="until" type="time" value={f.window?.[1] ?? ''} onChange={v => set({ window: v || f.window?.[0] ? [f.window?.[0] ?? '', v] : undefined })} /></Row>
       {f.conds.map((c: any, i: number) => <Row key={i}><Pick label="And only if" value={c.quantity} onChange={quantity => set({ conds: f.conds.map((x: any, j: number) => j === i ? { ...x, quantity } : x) })} options={quantities} /><Pick label="is" value={c.above ? 'above' : 'below'} onChange={v => set({ conds: f.conds.map((x: any, j: number) => j === i ? { ...x, above: v === 'above' } : x) })} options={[{ value: 'above', label: 'above' }, { value: 'below', label: 'below' }]} /><Pick label="Compare with" value={c.target ? 'target' : 'number'} onChange={v => set({ conds: f.conds.map((x: any, j: number) => j === i ? { ...x, target: v === 'target' } : x) })} options={[{ value: 'number', label: 'a number' }, { value: 'target', label: c.above ? "the crop's lowest value" : "the crop's highest value" }]} />{!c.target && <Num label="Value" value={c.value} onChange={value => set({ conds: f.conds.map((x: any, j: number) => j === i ? { ...x, value } : x) })} />}<IconButton aria-label="Remove this condition" onClick={() => set({ conds: f.conds.filter((_: any, j: number) => j !== i) })}><CloseIcon fontSize="small" /></IconButton></Row>)}
       <Button sx={{ alignSelf: 'flex-start' }} onClick={() => set({ conds: [...f.conds, { quantity: quantities[0].value, above: true, value: 0 }] })}>Add a condition</Button>
-      {out?.dimmable && !f.block && <Num label="Power" unit="%" value={Math.round(f.level * 100)} onChange={v => set({ level: (v ?? 100) / 100 })} min={1} max={100} />}
+      {out?.dimmable && !f.block && f.type !== 'light' && <Num label="Power" unit="%" value={Math.round(f.level * 100)} onChange={v => set({ level: (v ?? 100) / 100 })} min={1} max={100} />}
       {f.type !== 'dose' && <FormControlLabel control={<Switch checked={f.block} onChange={e => set({ block: e.target.checked })} />} label="Reverse: forbid the device instead of running it" />}
     </Stack></details>
     <Confirm open={ask} title={`Remove "${rule?.name}"?`} text="The device stays, but nothing will control it unless another automation does." yes="Remove" onClose={() => setAsk(false)} onYes={async () => { if (await run(() => del('rules/' + rule!.id), 'Removed')) onClose(); }} />

@@ -34,6 +34,8 @@ import AddIcon from '@mui/icons-material/Add';
 import { useNavigate } from 'react-router-dom';
 import RelayWizard from '../components/RelayWizard';
 import { OutputSwitch, outputNote, outputState } from '../components/OutputCard';
+import { LampLevels } from '../components/LightFields';
+import { lampOn, colour, percent } from '../lib/lights';
 import { OutputForm } from '../components/OutputForm';
 import { Confirm } from '../components/ui';
 import { PresetManager, Preset } from '../utils/presetManager';
@@ -53,6 +55,7 @@ const ControlPanel: FC = () => {
   // Only what was changed here and not saved yet. Everything else follows the controller.
   const [changes, setChanges] = useState<Record<string, Assignment>>({});
   const [settings, setSettings] = useState<Output | null>(null);
+  const [lightOn, setLightOn] = useState('');
   const [removeAsk, setRemoveAsk] = useState(false);
   const [presetMenuAnchor, setPresetMenuAnchor] = useState<null | HTMLElement>(null);
   const [presets, setPresets] = useState<Preset[]>([]);
@@ -62,10 +65,12 @@ const ControlPanel: FC = () => {
   const [relayWizardOpen, setRelayWizardOpen] = useState(false);
 
   const can = role !== 'viewer';
-  const { board, wireless } = allSlots(state);
-  const slots = [...board, ...wireless];
-  const parameters = listParameters(state);
+  const { board: all, wireless } = allSlots(state);
+  const board = all.filter((slot) => !slot.signal), dimmers = all.filter((slot) => slot.signal);
   const outputOf = (slot: Slot) => state.outputs.find((o) => slotKey(o.node, o.ch) === slot.key);
+  const slots = [...board, ...dimmers.filter(outputOf), ...wireless];
+  const free = (slot: Slot) => !outputOf(slot) && !(slot.node === '' && lampOn(state, slot.ch));
+  const parameters = listParameters(state);
   const saved = (slot: Slot): Assignment => {
     const o = outputOf(slot);
     if (!o) return EMPTY;
@@ -75,6 +80,13 @@ const ControlPanel: FC = () => {
   const assignments: Record<string, Assignment> = Object.fromEntries(slots.map((slot) => [slot.key, changes[slot.key] ?? saved(slot)]));
   const changed = slots.filter((slot) => changes[slot.key]);
   const change = (key: string, part: Partial<Assignment>) => setChanges((c) => ({ ...c, [key]: { ...assignments[key], ...part } }));
+
+  useEffect(() => {
+    const o = lightOn && state.outputs.find((x) => slotKey(x.node, x.ch) === lightOn);
+    if (!o) return;
+    setLightOn('');
+    setSettings(o);
+  }, [lightOn, state.outputs]);
 
   // Load presets
   useEffect(() => {
@@ -233,7 +245,9 @@ const ControlPanel: FC = () => {
 
   const handleRelayWizardComplete = async (config: { slot: string; name: string } & Assignment) => {
     const slot = slots.find((x) => x.key === config.slot)!;
-    return run(() => saveRow(slot, config, config.name), 'Relay control added successfully!');
+    const done = await run(() => saveRow(slot, config, config.name), 'Relay control added successfully!');
+    if (done && config.deviceType === 'light') setLightOn(config.slot);   // go on with its brightness and colours
+    return done;
   };
 
   // Save All
@@ -254,7 +268,29 @@ const ControlPanel: FC = () => {
   };
   const removed = changed.filter((slot) => assignments[slot.key].deviceType === 'none' && outputOf(slot));
 
+  // A connector that dims one colour of a light has no settings of its own
+  const lampRow = (slot: Slot, light?: Output) => {
+    const l = light?.lamps?.find((x) => x.ch === slot.ch);
+    return (
+      <TableRow key={slot.key}>
+        <TableCell sx={{ whiteSpace: 'nowrap', borderLeft: 3, borderLeftColor: 'transparent' }}>
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>{slot.label}</Typography>
+          <Typography variant="body2" sx={{ fontFamily: 'monospace', color: 'text.secondary' }}>{slot.pin}</Typography>
+        </TableCell>
+        <TableCell colSpan={4}>
+          {light && l ? (
+            <Box display="flex" alignItems="center" gap={1} flexWrap="wrap">
+              <Typography variant="body2">{colour(l.colour).label} of {light.name}, now {percent(l.now ?? 0)}</Typography>
+              {can && <Button size="small" onClick={() => setSettings(light)}>Settings</Button>}
+            </Box>
+          ) : <Typography variant="body2" color="text.secondary">Free</Typography>}
+        </TableCell>
+      </TableRow>
+    );
+  };
+
   const renderRow = (slot: Slot) => {
+    if (slot.node === '' && !outputOf(slot) && lampOn(state, slot.ch)) return lampRow(slot, lampOn(state, slot.ch));
     const pin = slot.key;
     const a = assignments[pin];
     const o = outputOf(slot);
@@ -309,6 +345,7 @@ const ControlPanel: FC = () => {
                 sx={{ mr: 1, mb: 0.5 }}
               />
               <OutputSwitch o={o} />
+              <LampLevels o={o} />
               <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5 }}>{outputNote(o)}</Typography>
             </>
           ) : (
@@ -488,6 +525,18 @@ const ControlPanel: FC = () => {
 
               <TableBody>
                 {board.map(renderRow)}
+                {dimmers.length > 0 && (
+                  <TableRow>
+                    <TableCell
+                      colSpan={5}
+                      sx={{ backgroundColor: 'primary.dark', color: 'primary.contrastText', fontWeight: 'bold', py: 1.5, fontSize: '0.95rem', letterSpacing: 0.5 }}
+                    >
+                      Light Dimmers (0-10 V)
+                      <Typography variant="body2" component="div" sx={{ maxWidth: '75vw', whiteSpace: 'normal' }}>Set up the connector that switches the lamp as Grow Lights, then add its dimmers in Settings.</Typography>
+                    </TableCell>
+                  </TableRow>
+                )}
+                {dimmers.map((slot) => (outputOf(slot) ? renderRow(slot) : lampRow(slot, lampOn(state, slot.ch))))}
                 {wireless.length > 0 && (
                   <TableRow>
                     <TableCell
@@ -538,13 +587,13 @@ const ControlPanel: FC = () => {
             open={relayWizardOpen}
             onClose={() => setRelayWizardOpen(false)}
             onComplete={handleRelayWizardComplete}
-            slots={slots.filter((slot) => !outputOf(slot))}
+            slots={slots.filter(free)}
             parameters={parameters}
           />
           {settings && (
             <OutputForm
               o={state.outputs.find((x) => x.id === settings.id) ?? settings}
-              slots={slots.filter((slot) => !outputOf(slot)).map((x) => ({ node: x.node, ch: x.ch, label: x.pin === x.label ? x.label : `${x.label}, ${x.pin}` }))}
+              slots={[...slots, ...dimmers].filter(free).map((x) => ({ node: x.node, ch: x.ch, signal: x.signal, label: x.pin === x.label ? x.label : `${x.label}, ${x.pin}` }))}
               onClose={() => setSettings(null)}
             />
           )}

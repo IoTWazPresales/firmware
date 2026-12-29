@@ -3,15 +3,15 @@ import { qLabel, qUnit } from './format';
 
 // What the Control Panel and its wizard need to know about devices, connectors and measurements
 
-export interface Slot { key: string; node: string; ch: number; label: string; pin: string }
+export interface Slot { key: string; node: string; ch: number; label: string; pin: string; signal?: boolean }
 export const slotKey = (node: string, ch: number) => `${node || 'board'}:${ch}`;
 
-// Every connector that can switch something: the board's own, then the wireless relays
+// Every connector that can switch something: the board's own, then the wireless relays. 0-10 V dimmers only set brightness
 export const allSlots = (s: State): { board: Slot[]; wireless: Slot[] } => ({
   board: s.board.connectors.map((name, ch) => {
     const place = s.board.outputPlaces?.[ch];
-    return { key: slotKey('', ch), node: '', ch, label: place?.plug || name, pin: place?.pin || name };
-  }),
+    return { key: slotKey('', ch), node: '', ch, label: place?.plug || name, pin: place?.pin || name, signal: place?.signal };
+  }).filter((x) => s.board.outputPlaces?.[x.ch]?.present !== false),
   wireless: s.nodes.flatMap((n) => Array.from({ length: n.channels }, (_, ch) => ({ key: slotKey(n.id, ch), node: n.id, ch, label: n.name, pin: `Relay ${ch + 1}` }))),
 });
 

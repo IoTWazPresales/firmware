@@ -123,6 +123,7 @@ QueueHandle_t xQueueCreate(int n, int size); int xQueueSend(QueueHandle_t q, con
 // -------------------------------------------------------------------- ESP ---
 int64_t esp_timer_get_time(); void esp_fill_random(void* o, size_t n); uint32_t esp_random(); [[noreturn]] void esp_restart(); int esp_reset_reason();
 int esp_task_wdt_init(uint32_t s, bool panic); int esp_task_wdt_add(TaskHandle_t); int esp_task_wdt_reset();
+#define SET_LOOP_TASK_STACK_SIZE(n)
 #define ESP_MAC_WIFI_STA 0
 int esp_read_mac(uint8_t* m, int);
 #define MALLOC_CAP_8BIT 0
@@ -130,14 +131,15 @@ inline size_t heap_caps_get_largest_free_block(int) { return 2000000; }
 struct EspClass {
   uint32_t getFreeHeap() { return 182000; } uint32_t getMinFreeHeap() { return 150000; } uint32_t getPsramSize() { return 2097152; } uint32_t getFreePsram() { return 1900000; } uint32_t getMaxAllocHeap() { return 110000; }
   const char* getChipModel() { return "ESP32-S3"; } uint32_t getCpuFreqMHz() { return 240; } const char* getSdkVersion() { return "simulated"; } uint32_t getFlashChipSize() { return 16777216; } uint32_t getFlashChipSpeed() { return 80000000; }
-  uint32_t getSketchSize() { return 1850000; } uint32_t getFreeSketchSpace() { return 3145728; }
 };
 extern EspClass ESP;
 struct LittleFSClass { bool begin(bool, const char*, int, const char*) { return true; } size_t usedBytes(); size_t totalBytes() { return 10158080; } };
 extern LittleFSClass LittleFS;
-struct esp_partition_t { size_t size; }; typedef int esp_ota_handle_t;      // no firmware update inside the simulator
+struct esp_partition_t { uint32_t address; size_t size; }; struct esp_partition_pos_t { uint32_t offset, size; }; struct esp_image_metadata_t { uint32_t image_len; };
+inline const esp_partition_t* chipApp() { static esp_partition_t p{0x10000, 3145728}; return &p; } inline int esp_image_get_metadata(const esp_partition_pos_t*, esp_image_metadata_t* m) { m->image_len = 1850000; return 0; }
+ typedef int esp_ota_handle_t;      // no firmware update inside the simulator
 #define OTA_WITH_SEQUENTIAL_WRITES 0
-inline const esp_partition_t* esp_ota_get_next_update_partition(const esp_partition_t*) { return nullptr; } inline const esp_partition_t* esp_ota_get_boot_partition() { return nullptr; } inline const esp_partition_t* esp_ota_get_running_partition() { return nullptr; }
+inline const esp_partition_t* esp_ota_get_next_update_partition(const esp_partition_t*) { return chipApp(); } inline const esp_partition_t* esp_ota_get_boot_partition() { return nullptr; } inline const esp_partition_t* esp_ota_get_running_partition() { return chipApp(); }
 inline int esp_ota_set_boot_partition(const esp_partition_t*) { return -1; } inline int esp_partition_read(const esp_partition_t*, size_t, void*, size_t) { return -1; } inline int esp_ota_begin(const esp_partition_t*, int, esp_ota_handle_t*) { return -1; }
 inline int esp_ota_write(esp_ota_handle_t, const void*, size_t) { return -1; } inline int esp_ota_end(esp_ota_handle_t) { return -1; } inline int esp_ota_abort(esp_ota_handle_t) { return 0; } inline int esp_ota_mark_app_valid_cancel_rollback() { return 0; }
 struct Preferences {                                  // small settings of the relay board

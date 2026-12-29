@@ -77,6 +77,7 @@ static void console() {
   }
 }
 
+SET_LOOP_TASK_STACK_SIZE(16384);   // the console answers whole API requests from this task
 void setup() {
   hal.outputsOff();
   Serial.setRxBufferSize(2048);

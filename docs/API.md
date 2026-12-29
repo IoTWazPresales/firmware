@@ -29,7 +29,23 @@ The connection is not encrypted, as is usual for devices without a public name. 
 | `wireless/nodes[/<id>]`, `wireless/devices[/<eui>]` | relay boards and Wi-Fi relays, LoRaWAN sensors |
 | `GET settings`, `POST settings`, `users`, `GET backup`, `POST backup`, `POST time`, `POST resume`, `POST restart`, `POST factory-reset` | admin only |
 | `GET wifi`, `POST wifi`, `GET wifi/scan` | network of the controller |
+| `ap`, `ntp`, `ota` (`GET`, `POST`) | its own setup network, time server, updates from PlatformIO |
 | `POST firmware` | a `firmware.bin` as the body. Files for another board are refused |
+
+## Lights
+
+An output of type `light` can have `lamps`, one for each colour that is dimmed at its own connector:
+
+```
+{ "name": "Grow light", "type": "light", "ch": 5, "areas": ["tent"], "mix": "stage", "heatDim": true,
+  "lamps": [{ "colour": "white", "ch": 6, "most": 1 }, { "colour": "red", "ch": 7, "most": 0.8 }] }
+```
+
+- `ch` of the output is what switches the lamp. `ch` of a lamp must be a connector with `dims` in `state.board.outputPlaces`; those with `signal` are 0-10 V dimmers.
+- `colour`: `white`, `warm`, `cool`, `red`, `blue`, `green`, `farred`, `uv`. `most` is the highest brightness, 0.05 to 1.
+- `mix`: `stage` (follows the crop), `seedling`, `veg`, `flower`, `full`, or `own` with `"own": { "white": 1, "red": 0.6 }`.
+- `state` adds `now` to every lamp and `mixNow` to the output.
+- A rule of type `light` has `level` (brightness) and `fadeM` (minutes of sunrise and sunset, inside the hours of light).
 
 ## Sensors that send their own values
 

@@ -69,7 +69,7 @@ function draw() {
 }
 const SHORT = { soil: 'soil', ds18b20: 'DS18B20', dht22: 'DHT22', leak: 'leak', float: 'float', flow: 'flow', v10: '0-10 V', ma20: '4-20 mA', volt: 'volts', sht31: 'SHT31', scd41: 'SCD41', bh1750: 'BH1750', ezo_ph: 'pH', ezo_ec: 'EC', soil7in1: 'soil probe', par_485: 'PAR', xymd02: 'air', co2_485: 'CO2', led: 'grow light', fan: 'fan', pump: 'pump', valve: 'valve', doser: 'dosing', lamp: 'lamp' };
 function shows(c, d) {   // what is written beside a connector: value, name, glowing
-  if (!d.length) return ['', '']; if (d[0].kind === 'dim') { const l = d.map(x => b.dimLamp(x)); return [l.map(x => x.on ? Math.round(x.light * 100) : 0).join('/') + ' %', d.length > 1 ? 'lamps' : 'lamp', l.some(x => x.on)]; } const t = b.thing(d[0]), n = d.length > 1 ? d.length + ' sensors' : SHORT[d[0].type]; if (d[0].burnt) return ['burnt', n, false]; if (d[0].fault === 'cut') return ['cut', n, false];
+  if (!d.length) return ['', '']; if (d[0].kind === 'dim') { const l = d.map(x => b.dimLamp(x)); return [l.map(x => x.on ? Math.round(x.light * 100) : 0).join('/') + (l.length > 1 ? '' : ' %'), d.length > 1 ? 'lamps' : 'lamp', l.some(x => x.on)]; } const t = b.thing(d[0]), n = d.length > 1 ? d.length + ' sensors' : SHORT[d[0].type]; if (d[0].burnt) return ['burnt', n, false]; if (d[0].fault === 'cut') return ['cut', n, false];
   if (d[0].kind === 'load') { const l = b.loadState(c.x); return [l.on ? fix(l.amps, l.amps < 1 ? 2 : 1) + ' A' : 'off', n, l.on]; }
   const [, unit, , max] = t.v[0], v = d[0].v[0]; return [unit === 'yes/no' ? (v ? (d[0].type === 'leak' ? 'wet' : 'full') : d[0].type === 'leak' ? 'dry' : 'empty') : fix(v, max > 100 ? 0 : max < 20 ? 1 : 0) + (unit.length < 4 && unit ? ' ' + unit : ''), n];
 }

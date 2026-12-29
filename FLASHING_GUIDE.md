@@ -16,9 +16,9 @@ Without it: open https://espressif.github.io/esptool-js/ in Chrome or Edge, conn
 
 1. The controller opens the Wi-Fi network **NeuroGrow-XXXX**, password **setup12345678**. Join it with a phone. The setup page opens by itself, or go to http://192.168.4.1
 2. Choose the admin password and time zone.
-3. Under **System**, connect it to your Wi-Fi. From then on it is at http://neurogrow.local
+3. Under **WiFi Connection**, choose your Wi-Fi. From then on it is at http://neurogrow.local
 
-Later updates: **System, Update**, with the file `firmware.bin` (not `factory.bin`). If the new version does not start properly, the controller goes back to the old one.
+Later updates: **System, Upload Firmware**, with the file `firmware.bin` (not `factory.bin`). If the new version does not start properly, the controller goes back to the old one.
 
 Forgot the password: hold the button for ten seconds. It forgets accounts and Wi-Fi and keeps your grow.
 
@@ -27,11 +27,12 @@ Forgot the password: hold the button for ten seconds. It forgets accounts and Wi
 Do this before connecting pumps, heaters or mains voltage.
 
 1. Power the board with nothing connected. No output may switch on.
-2. **Outputs:** add one per connector, switch each on and off by hand, and measure or listen.
+2. **Control Panel, Add Relay Control:** add one device per connector, switch each on and off by hand, and measure or listen.
 3. Pull the power while an output is on. After the restart it must be off until a rule or you switch it on.
-4. Plug in one I2C and one RS-485 sensor and choose **Add a sensor, It is plugged in, find it**.
-5. Make a rule with one sensor and one output, then unplug the sensor. The output must go off and an alert must appear.
-6. Gateway card: **System** should say it listens on eight channels.
+4. Plug in one I2C and one RS-485 sensor and choose **Devices, Add Sensor**. It should be found by itself.
+5. Under **Automations**, connect one sensor and one device, then unplug the sensor. The output must go off and an alert must appear.
+6. Board v20, lights: add the relay that switches the lamp as Grow Lights and give it a dimmer in its settings. Measure 0 to 10 V between pin 1 (or 2) and pin 3 of X26 and X27 while you change the brightness, before you connect the lamp.
+7. Gateway card: **System** should say it listens on eight channels.
 
 ## Jumpers at the sensor ports of the NeuroGrow board
 
@@ -41,7 +42,17 @@ Do this before connecting pumps, heaters or mains voltage.
 | 0-10 V, also 0-5 V | 3-4 |
 | 4-20 mA | two jumpers: 1-2 and 5-6 |
 
-Choose the same under **Input** when you add the sensor. The controller cannot see how a jumper is set.
+The app tells you the jumper numbers when you add a sensor. Choose the same under **Input**. The controller cannot see how a jumper is set.
+
+Each port also has a jumper for the supply of the sensor (3.3, 5, 12 or 24 V). **Fit only one, and check the voltage on the label of the sensor first:** the wrong one destroys it. Board v20 has one more jumper per port, JP19 to JP23, a pull-up for DS18B20, DHT22, switches and pulse outputs. Fit it only together with 1-2.
+
+On board v19, DS18B20 and DHT22 do not work at X5 to X9, because the filter there is too slow for them. Board v20 fixes that.
+
+## Lights
+
+- LED strips for 24 V: one colour per output X20 to X23. Up to 5 A per output, less if you set a limit.
+- Lamps with a 0-10 V input (v20): pins 1 and 2 of X26 and X27 are the four dimmers, pin 3 is ground. The lamp is switched by a relay or contactor, because 0 V only means the lowest brightness.
+- The relays on the board are for low voltage. Switch mains through a contactor or a wireless relay, and have mains wiring done by an electrician.
 
 ## FireBeetle 2 ESP32-E pins
 

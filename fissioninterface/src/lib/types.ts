@@ -19,7 +19,7 @@ export interface Output {
 export interface Rule {
   id: string; name: string; area: string; output: string; type: string; enabled: boolean; block: boolean; level: number; quantity: string; sensor: string; below: boolean;
   on: number | null; off: number | null; useTarget: boolean; onLoss: string; runS: number; everyS: number; maxPerDay: number; start: string; hours: number | null; dliStop: number | null;
-  times: string[]; days: number[]; window?: [string, string]; when: string; conds: { quantity: string; above: boolean; value: number }[]; active: boolean; status: string; dosesToday: number;
+  times: string[]; days: number[]; window?: [string, string]; when: string; conds: { quantity: string; above: boolean; value: number; target?: boolean }[]; active: boolean; status: string; dosesToday: number;
 }
 export interface AlertItem { key: string; text: string; severity: 'critical' | 'warning' | 'info'; area: string; since: number; acked: boolean }
 export interface Stage { id: string; name: string; days: number; lightHours?: number; dli?: number; targets: Record<string, Range> }
@@ -30,5 +30,8 @@ export interface Found { bus: string; conn: Conn; name: string; sure: boolean; r
 export interface Scan { running: boolean; note: string; finished: number; i2c: number; modbus: number; ports: number; found: Found[] }
 export interface State {
   time: number; local?: string; uptimeS: number; name: string; safeMode: boolean; areas: Area[]; sensors: Sensor[]; outputs: Output[]; rules: Rule[]; alerts: AlertItem[];
+  board: { i2c: number; modbus: number; ports: number; connectors: string[] };
+  nodes: { id: string; name: string; kind: string; channels: number; host?: string; onUrl?: string; offUrl?: string; online: boolean; ageS?: number; rssi?: number; error?: string }[];
+  wireless: { pairing: number; bluetooth: { available: boolean; note?: string }; lorawan: { available: boolean; note?: string; region: string; packets: number; unknown?: string; devices: { devEui: string; name: string; joined: boolean; last: number; rssi?: number; snr?: number }[] } };
   system?: Record<string, any>;
 }

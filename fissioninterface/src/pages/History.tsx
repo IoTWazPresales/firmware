@@ -26,7 +26,7 @@ const Series: FC<{ id: string; quantity: string; title: string; hours: number; b
 };
 export const AreaCharts: FC<{ area: Area; hours: number; table?: boolean }> = ({ area, hours, table }) => {
   const key = Object.keys(area.measures).join();
-  const list = useMemo(() => key.split(',').filter(q => q && !['leak', 'tank_empty', 'battery', 'battery_v'].includes(q)).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)), [key]);
+  const list = useMemo(() => key.split(',').filter(q => q && !['signal', 'leak', 'tank_empty', 'battery', 'battery_v'].includes(q)).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)), [key]);
   if (!list.length) return <Typography color="text.secondary">Charts appear once a sensor in this area has measured for a few minutes.</Typography>;
   return <Grid min={340}>{list.map(q => <Series key={q} id={area.id + '.' + q} quantity={q} title={qLabel(q)} hours={hours} band={area.activeTargets[q]} table={table} />)}</Grid>;
 };

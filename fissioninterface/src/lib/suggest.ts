@@ -11,7 +11,7 @@ export const suggestRules = (area: Area, outputs: Output[], rules: Rule[], crop?
     const th = (name: string, quantity: string, below: boolean, more = {}) => has(quantity) && out.push({ ...base, name, type: 'threshold', quantity, below, ...more });
     if (o.type === 'light' && lit) out.push({ ...base, name: 'Light cycle', type: 'light', start: '06:00' });
     if (o.type === 'pump' || o.type === 'valve') th('Water when dry', 'soil_moisture', true);
-    if (o.type === 'fan') { th('Cool with fresh air', 'air_temp', false); th('Vent humid air', 'humidity', false); }
+    if (o.type === 'fan') { th('Cool with fresh air', 'air_temp', false); th('Vent humid air', 'humidity', false, has('air_temp') ? { conds: [{ quantity: 'air_temp', above: true, value: 0, target: true }] } : {}); }
     if (o.type === 'heater') th('Keep warm', 'air_temp', true);
     if (o.type === 'cooler') th('Keep cool', 'air_temp', false);
     if (o.type === 'humidifier') th('Raise humidity', 'humidity', true);

@@ -1,5 +1,5 @@
 import React, { FC, useCallback, useEffect, useState } from 'react';
-import { HashRouter, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { HashRouter, MemoryRouter, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { SnackbarProvider } from 'notistack';
 import { AppBar, Badge, Box, Button, CircularProgress, Drawer, IconButton, List, ListItemButton, ListItemIcon, ListItemText, Stack, Toolbar, Typography, useMediaQuery, useTheme } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
@@ -39,6 +39,8 @@ const Shell: FC<{ signOut: () => void }> = ({ signOut }) => {
   const wide = useMediaQuery(useTheme().breakpoints.up('md'));
   const { toggleTheme } = useThemeMode();
   const loc = useLocation();
+  const go = useNavigate();
+  useEffect(() => { if (window.neurogrowSim) window.neurogrowSim.go = go; }, [go]);
   useEffect(() => { setOpen(false); window.scrollTo(0, 0); }, [loc.pathname]);
   const waiting = state.alerts.filter(a => !a.acked && a.severity !== 'info').length;
   const menu = (
@@ -92,7 +94,9 @@ const Gate: FC = () => {
   return <StoreProvider role={hello.role} user={hello.user} loading={<Loading />}><Shell signOut={async () => { await call('POST', 'logout').catch(() => {}); setToken(''); check(); }} /></StoreProvider>;
 };
 
+// The simulator page may not own the address bar
+const Router = document.getElementById('sim-wait') ? MemoryRouter : HashRouter;
 const App: FC = () => (
-  <ThemeProvider><CustomTheme><SnackbarProvider maxSnack={3} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}><HashRouter><Gate /></HashRouter></SnackbarProvider></CustomTheme></ThemeProvider>
+  <ThemeProvider><CustomTheme><SnackbarProvider maxSnack={3} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}><Router><Gate /></Router></SnackbarProvider></CustomTheme></ThemeProvider>
 );
 export default App;

@@ -312,6 +312,8 @@ void Controller::runScan() {
           auto r = readSensor(hal, *d.second, c, st);
           if (r.ok && r.bad.empty()) f.drivers.push_back(d.first);
         }
+        // Best match first: the type that explains most registers
+        std::stable_sort(f.drivers.begin(), f.drivers.end(), [&](const std::string& x, const std::string& y) { return drv[x]->values.size() > drv[y]->values.size(); });
         // Register maps overlap between makes, so a Modbus type is always confirmed by a person
         add(std::move(f));
       }
@@ -359,7 +361,11 @@ bool Controller::evalRule(Rule& r, uint64_t now) {
   for (auto& c : r.conds) {
     float v;
     if (!a || !measure(*a, c.q, v)) { r.status = "No reading for its extra condition"; stopDose(); return false; }
-    if (c.above ? v <= c.value : v >= c.value) { r.status = "An extra condition is not met"; stopDose(); return false; }
+    float lim = c.value; Range g;
+    if (c.target) { if (!target(*a, c.q, g) || !std::isfinite(c.above ? g.lo : g.hi)) continue; lim = c.above ? g.lo : g.hi; }
+    // Once it has stopped a rule, a condition must be met with a margin, so a value on the limit cannot make the output flicker
+    if (!r.active) lim += (c.above ? 1 : -1) * (std::isfinite(g.hi - g.lo) ? (g.hi - g.lo) * 0.15f : std::fabs(lim) * 0.02f);
+    if (c.above ? v <= lim : v >= lim) { r.status = "An extra condition is not met"; stopDose(); return false; }
   }
 
   if (r.type == "light") {
@@ -433,7 +439,7 @@ bool Controller::evalRule(Rule& r, uint64_t now) {
       // fallthrough
     default:
       if (!past) { r.status = fmt("%.4g, starts at %.4g", v, on); return false; }
-      if (r.dosesToday >= r.maxPerDay) { r.status = "Daily maximum reached"; return false; }
+      if (r.dosesToday >= r.maxPerDay) { r.status = "Daily maximum reached"; r.maxed = true; return false; }
       {  // only start a dose that the output can actually deliver now
         Output* o = output(r.output);
         if (!o || !o->trip.empty() || !o->enabled || o->mode != Mode::Auto || safeMode) { r.status = "Output is not available"; return false; }
@@ -452,7 +458,7 @@ void Controller::evalRules() {
     r.active = evalRule(r, now);
     bool lost = r.lostSince && now - r.lostSince > 60000;
     alert("rule_" + r.id, lost, "warning", "'" + r.name + "' has no reading to work with. " + r.status + ".", r.area);
-    if (r.type == "dose") alert("dose_" + r.id, r.dosesToday >= r.maxPerDay && r.status == "Daily maximum reached", "warning", "'" + r.name + "' reached its daily maximum and the value is still off. Check the stock bottle and the probe.", r.area);
+    if (r.type == "dose") alert("dose_" + r.id, r.maxed && r.dosesToday >= r.maxPerDay, "warning", "'" + r.name + "' reached its daily maximum and the value is still off. Check the stock bottle and the probe.", r.area);
   }
 }
 
@@ -616,12 +622,20 @@ void Controller::event(const std::string& who, const std::string& what) {
   JsonDocument d;
   d["t"] = hal.epoch(); d["who"] = who; d["what"] = what;
   std::string s; serializeJson(d, s); s += '\n';
-  hal.appendFile("/log/events.log", s);
+  _storageBad = !hal.appendFile("/log/events.log", s);
   static thread_local int n = 0;
   if (++n % 50 == 0) {  // keep the last 64-128 kB
     std::string all;
     if (hal.readFile("/log/events.log", all) && all.size() > 65536) { hal.writeFile("/log/events.old", all); hal.removeFile("/log/events.log"); }
   }
+}
+
+static std::string label(std::string q) {   // air_temp -> Air temperature
+  static const std::map<std::string, const char*> names{{"air_temp", "Air temperature"}, {"soil_temp", "Soil temperature"}, {"water_temp", "Water temperature"}, {"leaf_temp", "Leaf temperature"}, {"co2", "CO2"}, {"ph", "pH"}, {"ec", "EC"}, {"vpd", "VPD"}, {"dli", "Daily light"}, {"par", "Light"}, {"soil_ec", "Soil EC"}, {"tds", "TDS"}};
+  auto n = names.find(q); if (n != names.end()) return n->second;
+  for (auto& c : q) if (c == '_') c = ' ';
+  if (!q.empty()) q[0] = toupper((unsigned char)q[0]);
+  return q;
 }
 
 void Controller::watch() {
@@ -653,7 +667,7 @@ void Controller::watch() {
       if (!out) { _outOfRange.erase(k); alert(k, false, "", ""); continue; }
       auto& since = _outOfRange[k];
       if (!since) since = now;
-      if (now - since > 30 * 60000) alert(k, true, "warning", a.name + ": " + m.first + fmt(" has been %.4g for more than 30 minutes, outside its target", m.second) + ".", a.id);
+      if (now - since > 30 * 60000) alert(k, true, "warning", label(m.first) + " in " + a.name + (std::isfinite(r.lo) && m.second < r.lo ? " is too low" : " is too high") + " for more than 30 minutes" + (std::isfinite(r.lo) && std::isfinite(r.hi) ? fmt(" (target %.4g to %.4g)", r.lo, r.hi) : "") + ".", a.id);
     }
     // Next crop stage
     auto s = stage(a);
@@ -677,7 +691,7 @@ void Controller::newDay(const struct tm& lt) {
   _day = k;
   if (first) return;
   for (auto& o : outputs) o.onTodayS = 0;
-  for (auto& r : rules) r.dosesToday = 0;
+  for (auto& r : rules) r.dosesToday = 0, r.maxed = false;
   for (auto& a : areas) { a.dli = 0; a.dliDay = k; }
   saveState();
 }
@@ -692,6 +706,7 @@ void Controller::tick() {
     if (measure(a, "par", par) && a.dliMs) a.dli += par * std::min<uint64_t>(now - a.dliMs, 10000) / 1000.0f / 1e6f;
     a.dliMs = now;
   }
+  alert("storage", _storageBad, "critical", "Settings and history cannot be saved. The storage may be full or damaged.");
   watch();
   evalRules();
   applyOutputs();

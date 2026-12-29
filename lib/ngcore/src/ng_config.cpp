@@ -190,7 +190,7 @@ static std::string parse(Controller& c, JsonObjectConst j, Rule& r) {
   if (in.has("times")) { r.times.clear(); for (JsonVariantConst t : j["times"].as<JsonArrayConst>()) { int m = parseHm(str(t)); if (m < 0) return "Times must look like 08:30"; r.times.push_back(m); } }
   if (in.has("days")) { r.days = 0; for (JsonVariantConst d : j["days"].as<JsonArrayConst>()) if (d.is<int>() && d.as<int>() >= 0 && d.as<int>() < 7) r.days |= 1 << d.as<int>(); }
   if (in.has("window")) { r.winFrom = parseHm(str(j["window"][0])); r.winTo = parseHm(str(j["window"][1])); }
-  if (in.has("conds")) { r.conds.clear(); for (JsonVariantConst k : j["conds"].as<JsonArrayConst>()) r.conds.push_back({str(k["quantity"]), k["above"] | true, num(k["value"], 0)}); }
+  if (in.has("conds")) { r.conds.clear(); for (JsonVariantConst k : j["conds"].as<JsonArrayConst>()) r.conds.push_back({str(k["quantity"]), k["above"] | true, num(k["value"], 0), k["target"] | false}); }
   if (!std::isfinite(r.level) || r.level <= 0 || r.level > 1) r.level = 1;
   Output* o = c.output(r.output);
   if (!o) return "Choose an output";
@@ -233,7 +233,7 @@ static void write(const Controller&, const Rule& r, JsonObject j, bool rt) {
   auto d = j["days"].to<JsonArray>(); for (int i = 0; i < 7; i++) if (r.days >> i & 1) d.add(i);
   if (r.winFrom >= 0 && r.winTo >= 0) { auto w = j["window"].to<JsonArray>(); w.add(hm(r.winFrom)); w.add(hm(r.winTo)); }
   j["when"] = r.when;
-  auto k = j["conds"].to<JsonArray>(); for (auto& x : r.conds) { auto o = k.add<JsonObject>(); o["quantity"] = x.q; o["above"] = x.above; putNum(o["value"], x.value); }
+  auto k = j["conds"].to<JsonArray>(); for (auto& x : r.conds) { auto o = k.add<JsonObject>(); o["quantity"] = x.q; o["above"] = x.above; putNum(o["value"], x.value); if (x.target) o["target"] = true; }
   if (rt) { j["active"] = r.active; j["status"] = r.status; j["dosesToday"] = r.dosesToday; }
 }
 
@@ -306,6 +306,7 @@ std::string Controller::upsert(const std::string& kind, JsonObjectConst j, std::
     if (crops.size() >= kBuiltinCropCount + 30) return "The limit of 30 own templates is reached";
     crops.push_back(c); id = c.id;
   } else return "Unknown kind";
+  if (e.empty() && kind == "sensors" && !sensor(id)->area.empty()) alert("auto_" + id, false, "", "");
   if (e.empty()) save(kind);
   return e;
 }
@@ -364,7 +365,7 @@ void Controller::save(const std::string& kind) {
   } else dump(kind, doc.to<JsonArray>(), false);
   std::string s;
   serializeJson(doc, s);
-  if (!hal.writeFile(pathOf(kind), s)) alert("storage", true, "critical", "Settings could not be saved. The storage may be full or damaged.");
+  _storageBad = !hal.writeFile(pathOf(kind), s);
 }
 
 static const char* const kKinds[] = {"drivers", "crops", "areas", "sensors", "outputs", "rules"};  // order matters: later ones refer to earlier ones

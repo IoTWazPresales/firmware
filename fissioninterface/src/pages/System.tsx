@@ -4,7 +4,7 @@ import { ApiError, del, get, getToken, post } from '../lib/api';
 import { useAction, useStore } from '../lib/store';
 import { duration } from '../lib/format';
 import { TIMEZONES } from '../lib/timezones';
-import { Confirm, Dot, Grid, Note, Page, Panel, Pick, Sheet, Text } from '../components/ui';
+import { Confirm, Dot, Grid, Note, Num, Page, Panel, Pick, Sheet, Text } from '../components/ui';
 
 const Section: FC<{ title: string; children: ReactNode }> = ({ title, children }) => <Panel><Typography component="h2" sx={{ fontWeight: 650, fontSize: 17, mb: 1.5 }} color="text.primary">{title}</Typography><Stack gap={2} alignItems="flex-start" sx={{ '& > .MuiTextField-root': { maxWidth: 420 } }}>{children}</Stack></Panel>;
 const Fact: FC<{ k: string; v: ReactNode }> = ({ k, v }) => <Stack direction="row" justifyContent="space-between" gap={2} sx={{ width: '100%' }}><Typography variant="body2" color="text.secondary">{k}</Typography><Typography variant="body2" color="text.primary" align="right">{v}</Typography></Stack>;
@@ -36,15 +36,28 @@ const Update: FC = () => {
     {msg && <Note severity={msg.bad ? 'error' : 'success'}>{msg.text}</Note>}
   </Section>;
 };
-const Wireless: FC<{ admin: boolean }> = ({ admin }) => {
-  const { state } = useStore(); const { run, busy } = useAction(); const w = state.system?.wireless ?? {}, nodes = state.system?.nodes ?? [];
+const RELAYS = [{ value: 'shelly2', label: 'Shelly Plus / Pro / Gen3', note: 'Switches itself off when it loses the controller' }, { value: 'shelly1', label: 'Shelly, first generation', note: 'Switches itself off when it loses the controller' }, { value: 'tasmota', label: 'Tasmota', note: 'Switches itself off when it loses the controller' }, { value: 'custom', label: 'Something else with web addresses', note: 'Use {ch} for the channel and {ttl} for the time limit in seconds' }];
+const RelayForm: FC<{ node?: any; onClose: () => void }> = ({ node, onClose }) => {
+  const { run, busy } = useAction(); const [f, setF] = useState<any>(node ?? { name: '', kind: 'shelly2', host: '', channels: 1, onUrl: '', offUrl: '' }); const set = (p: any) => setF({ ...f, ...p });
+  return <Sheet open title={node ? node.name : 'Add a Wi-Fi relay'} onClose={onClose} actions={<>{node && <Button color="error" sx={{ mr: 'auto' }} onClick={async () => { if (await run(() => del('wireless/nodes/' + node.id), 'Removed')) onClose(); }}>Remove</Button>}<Button onClick={onClose}>Cancel</Button><Button variant="contained" disabled={busy || !f.name.trim()} onClick={async () => { const { name, kind, host, channels, onUrl, offUrl } = f; if (await run(() => post('wireless/nodes' + (node ? '/' + node.id : ''), { name, kind, host, channels, onUrl, offUrl }), 'Saved. Now add its relays on the Outputs page.')) onClose(); }}>Save</Button></>}>
+    <Text label="Name" value={f.name} onChange={name => set({ name })} placeholder="Greenhouse plug" />
+    {f.kind !== 'board' && <><Pick label="Make" value={f.kind} onChange={kind => set({ kind })} options={RELAYS} />
+      {f.kind === 'custom' ? <><Text label="Address that switches on" value={f.onUrl ?? ''} onChange={onUrl => set({ onUrl })} mono /><Text label="Address that switches off" value={f.offUrl ?? ''} onChange={offUrl => set({ offUrl })} mono /><Note severity="warning">Only use a relay that switches itself off after a time. Otherwise a pump could stay on when the Wi-Fi fails.</Note></> : <Text label="Address on your network" value={f.host ?? ''} onChange={host => set({ host })} placeholder="192.168.1.40" help="Give the relay a fixed address in your router." />}
+      <Num label="Number of relays" value={f.channels} onChange={channels => set({ channels: channels ?? 1 })} min={1} max={16} /></>}
+  </Sheet>;
+};
+const Wireless: FC<{ can: boolean }> = ({ can }) => {
+  const { state } = useStore(); const { run, busy } = useAction(); const w = state.wireless; const [form, setForm] = useState<any>(null); const [gone, setGone] = useState<any>(null);
   return <Section title="Wireless">
-    <Dot tone={w.lorawan?.available ? 'good' : 'idle'} label={`LoRaWAN gateway: ${w.lorawan?.available ? `ready, ${w.lorawan.region}, ${w.lorawan.packets} messages` : w.lorawan?.note ?? 'not fitted'}`} />
-    <Dot tone={w.bluetooth?.available ? 'good' : 'idle'} label={`Bluetooth: ${w.bluetooth?.available ? 'listening' : w.bluetooth?.note ?? 'off'}`} />
-    {(w.lorawan?.devices ?? []).map((d: any) => <Stack key={d.devEui} direction="row" justifyContent="space-between" sx={{ width: '100%' }}><Dot tone={d.joined ? 'good' : 'idle'} label={`${d.name || d.devEui}: ${d.joined ? 'joined' : 'waiting for it to join'}${d.rssi ? `, ${d.rssi} dBm` : ''}`} />{admin && <Button size="small" onClick={() => run(() => del('wireless/devices/' + d.devEui), 'Removed')}>Remove</Button>}</Stack>)}
-    <Typography sx={{ fontWeight: 600 }} color="text.primary">Wireless relay boards</Typography>
-    {nodes.map((n: any) => <Stack key={n.id} direction="row" justifyContent="space-between" sx={{ width: '100%' }}><Dot tone={n.online ? 'good' : 'bad'} label={`${n.name || n.id}, ${n.channels} relays${n.online ? '' : ', no contact'}`} />{admin && <Button size="small" onClick={() => run(() => del('wireless/nodes/' + n.id), 'Removed')}>Remove</Button>}</Stack>)}
-    {w.pairing ? <Note>Hold the button on the relay board for 3 seconds. Waiting for {w.pairing} more seconds.</Note> : admin && <Button size="small" disabled={busy} onClick={() => run(() => post('wireless/pair', { seconds: 120 }))}>Pair a relay board</Button>}
+    <Dot tone={w.lorawan.available ? 'good' : 'idle'} label={`LoRaWAN gateway: ${w.lorawan.available ? `ready, ${w.lorawan.region}, ${w.lorawan.packets} messages` : w.lorawan.note}`} />
+    <Dot tone={w.bluetooth.available ? 'good' : 'idle'} label={`Bluetooth: ${w.bluetooth.available ? 'listening' : w.bluetooth.note}`} />
+    {w.lorawan.devices.map(d => <Stack key={d.devEui} direction="row" justifyContent="space-between" alignItems="center" sx={{ width: '100%' }}><Dot tone={d.joined ? 'good' : 'idle'} label={`${d.name || d.devEui}: ${d.joined ? 'joined' : 'waiting for it to join'}${d.rssi ? `, ${Math.round(d.rssi)} dBm` : ''}`} />{can && <Button size="small" onClick={() => setGone(d)}>Remove</Button>}</Stack>)}
+    <Typography sx={{ fontWeight: 600 }} color="text.primary">Wireless relays</Typography>
+    {!state.nodes.length && <Typography variant="body2" color="text.secondary">None yet. Use NeuroGrow relay boards, or Wi-Fi plugs from Shelly or with Tasmota.</Typography>}
+    {state.nodes.map(n => <Stack key={n.id} direction="row" justifyContent="space-between" alignItems="center" sx={{ width: '100%' }}><Dot tone={n.online ? 'good' : n.ageS === undefined && !n.error ? 'idle' : 'bad'} label={`${n.name}, ${n.channels} ${n.channels === 1 ? 'relay' : 'relays'}${n.online ? '' : n.error ? ': ' + n.error : n.ageS === undefined ? ', not used yet' : ', no contact'}`} />{can && <Button size="small" onClick={() => setForm(n)}>Change</Button>}</Stack>)}
+    {w.pairing > 0 ? <Note>Hold the button on the relay board for 3 seconds. Waiting for {w.pairing} more seconds.</Note> : can && <Stack direction="row" gap={1} flexWrap="wrap"><Button size="small" variant="outlined" disabled={busy} onClick={() => run(() => post('wireless/pair', { seconds: 120 }))}>Pair a relay board</Button><Button size="small" onClick={() => setForm('new')}>Add a Wi-Fi relay</Button></Stack>}
+    {form && <RelayForm node={form === 'new' ? undefined : form} onClose={() => setForm(null)} />}
+    <Confirm open={!!gone} title={`Remove ${gone?.name || gone?.devEui}?`} text="It must join again before it can report." yes="Remove" onClose={() => setGone(null)} onYes={() => run(() => del('wireless/devices/' + gone.devEui), 'Removed')} />
   </Section>;
 };
 const Users: FC = () => {
@@ -82,7 +95,7 @@ const System: FC = () => {
   const { state, role } = useStore(); const { run } = useAction(); const [ask, setAsk] = useState<'' | 'restart' | 'erase'>(''); const [word, setWord] = useState(''); const admin = role === 'admin';
   return <Page title="System"><Stack gap={2}>
     {state.safeMode && admin && <Box><Button variant="contained" onClick={() => run(() => post('resume'), 'Automations are running again')}>Resume automations</Button></Box>}
-    <Grid min={360}>{admin && <General />}{admin && <Wifi />}<Wireless admin={admin} /><Update />{admin && <Users />}<Password />{admin && <Backup />}
+    <Grid min={360}>{admin && <General />}{admin && <Wifi />}<Wireless can={role !== 'viewer'} /><Update />{admin && <Users />}<Password />{admin && <Backup />}
       {admin && <Section title="Restart or erase"><Stack direction="row" gap={1}><Button variant="outlined" onClick={() => setAsk('restart')}>Restart</Button><Button color="error" onClick={() => setAsk('erase')}>Erase everything</Button></Stack></Section>}</Grid>
     <Confirm open={ask === 'restart'} title="Restart the controller?" text="All outputs are off for about ten seconds." yes="Restart" onClose={() => setAsk('')} onYes={() => run(() => post('restart'), 'Restarting')} />
     <Sheet open={ask === 'erase'} title="Erase everything?" onClose={() => setAsk('')} actions={<><Button onClick={() => setAsk('')}>Cancel</Button><Button color="error" variant="contained" disabled={word !== 'erase'} onClick={() => { setAsk(''); run(() => post('factory-reset', { confirm: 'erase' }), 'Erased. The controller starts as new.'); }}>Erase</Button></>}><Typography>Areas, sensors, automations, users and history are removed for good. Download a backup first.</Typography><Text label="Type erase to confirm" value={word} onChange={setWord} /></Sheet>

@@ -7,8 +7,8 @@ export const isWireless = (bus: string) => ['lorawan', 'ble', 'push'].includes(b
 export const ConnFields: FC<{ driver: Partial<Driver>; conn: Conn; onChange: (c: Conn) => void }> = ({ driver, conn, onChange }) => {
   const { state } = useStore();
   const bus = driver.bus || '';
-  const p = state.system?.ports ?? {};
-  const n = bus === 'i2c' ? p.i2c ?? 4 : bus === 'modbus' ? p.modbus ?? 2 : p.sensor ?? 5;
+  const p = state.board;
+  const n = bus === 'i2c' ? p.i2c : bus === 'modbus' ? p.modbus : p.ports;
   if (isWireless(bus)) return <Text label={bus === 'lorawan' ? 'DevEUI' : bus === 'ble' ? 'Bluetooth address' : 'Device name'} value={conn.dev ?? ''} onChange={dev => onChange({ ...conn, dev: dev.trim() })} help={bus === 'push' ? 'Letters, digits, - and _. The device uses this name when it sends.' : 'Printed on the sensor or its box.'} />;
   const addrs = driver.addresses ?? [];
   return <Row>

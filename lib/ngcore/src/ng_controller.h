@@ -73,7 +73,7 @@ struct Output {
   bool sent = false; float sentLevel = -1;
 };
 
-struct Cond { std::string q; bool above = true; float value = 0; };
+struct Cond { std::string q; bool above = true; float value = 0; bool target = false; };  // target: compare with the crop's lowest (above) or highest (below) value
 
 struct Rule {
   std::string id, name, area, output;
@@ -100,7 +100,7 @@ struct Rule {
   bool active = false; std::string status;
   uint64_t phaseUntil = 0; int phase = 0;  // dose: 0 idle, 1 dosing, 2 waiting
   uint64_t lostSince = 0;
-  uint32_t dosesToday = 0;
+  uint32_t dosesToday = 0; bool maxed = false;
 };
 
 struct Alert {
@@ -208,7 +208,7 @@ class Controller {
   void tryAutoAdd();
   void noteFound(Found f);
 
-  bool _scanWanted = false;
+  bool _scanWanted = false, _storageBad = false;
   uint64_t _startMs = 0, _lastOn = 0, _lastTick = 0, _lastStateSave = 0, _lastHist = 0, _nextAutoScan = 0;
   int _day = 0;
   uint32_t _crashes = 0; bool _stableSaved = false;

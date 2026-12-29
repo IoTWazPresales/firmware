@@ -220,6 +220,12 @@ void test_crash_loop_pauses_automation() {
   r.c->leaveSafeMode(); r.run(5); TEST_ASSERT_TRUE(r.on("pump"));
   r.run(310); r.boot(); TEST_ASSERT_FALSE(r.c->safeMode);
 }
+void test_condition_does_not_flicker() {
+  Rig r; r.basics(); r.ok("outputs", R"({"id":"fan","minOnS":0,"minOffS":0})");
+  r.ok("rules", R"({"id":"v","area":"a","output":"fan","quantity":"humidity","below":false,"on":50,"off":40,"conds":[{"quantity":"air_temp","above":true,"value":22}]})");
+  r.b.room.air = 23; r.run(40); TEST_ASSERT_TRUE(r.on("fan")); r.b.room.air = 21.8; r.run(15); TEST_ASSERT_FALSE(r.on("fan"));
+  r.b.room.air = 22.2; r.run(15); TEST_ASSERT_FALSE(r.on("fan")); r.b.room.air = 23; r.run(15); TEST_ASSERT_TRUE(r.on("fan"));
+}
 void test_interlock_and_stagger() {
   Rig r; r.basics(); r.ok("outputs", R"({"id":"heat","notWith":["fan"]})"); r.run(12);
   r.c->setMode("fan", "on", 60, 1, "me"); r.c->setMode("heat", "on", 60, 1, "me"); r.run(10);
@@ -392,7 +398,7 @@ int main() {
   RUN_TEST(test_bad_drivers_are_refused); RUN_TEST(test_custom_driver_end_to_end); RUN_TEST(test_areas_are_separate); RUN_TEST(test_vpd); RUN_TEST(test_two_point_calibration);
   RUN_TEST(test_connection_conflicts); RUN_TEST(test_off_at_boot_and_settle); RUN_TEST(test_dead_sensor_switches_off); RUN_TEST(test_never_seen_sensor_keeps_off); RUN_TEST(test_hysteresis);
   RUN_TEST(test_longest_run_locks); RUN_TEST(test_overcurrent); RUN_TEST(test_leak_and_tank); RUN_TEST(test_heat_cutout); RUN_TEST(test_manual_expires); RUN_TEST(test_crash_loop_pauses_automation);
-  RUN_TEST(test_interlock_and_stagger); RUN_TEST(test_shared_pump_follows_valves); RUN_TEST(test_remote_relay_board); RUN_TEST(test_relay_protocol_rejects_replay); RUN_TEST(test_wifi_relays); RUN_TEST(test_lorawan); RUN_TEST(test_light_cycle); RUN_TEST(test_timed_watering); RUN_TEST(test_dosing);
+  RUN_TEST(test_condition_does_not_flicker); RUN_TEST(test_interlock_and_stagger); RUN_TEST(test_shared_pump_follows_valves); RUN_TEST(test_remote_relay_board); RUN_TEST(test_relay_protocol_rejects_replay); RUN_TEST(test_wifi_relays); RUN_TEST(test_lorawan); RUN_TEST(test_light_cycle); RUN_TEST(test_timed_watering); RUN_TEST(test_dosing);
   RUN_TEST(test_crop_targets_and_stages); RUN_TEST(test_scan_and_auto_setup); RUN_TEST(test_wireless_discovery); RUN_TEST(test_backup_round_trip); RUN_TEST(test_history); RUN_TEST(test_api_access); RUN_TEST(test_two_simulated_weeks);
   return UNITY_END();
 }

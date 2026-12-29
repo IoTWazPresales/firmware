@@ -134,6 +134,7 @@ Response Api::route(const Request& q, const std::string& role, const std::string
     } else {
       Conn c; c.load(body["conn"]);
       if (!c.addr && !d->addresses.empty()) c.addr = d->addresses[0];
+      if (!c.addr && d->bus == Bus::Modbus) c.addr = 1;
       DriverState st;
       r = readSensor(_c.hal, *d, c, st);
     }

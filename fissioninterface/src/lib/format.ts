@@ -6,7 +6,7 @@ export const QUANTITIES: Record<string, { label: string; unit: string; digits?: 
   par: { label: 'Light (PAR)', unit: 'µmol/m²/s', digits: 0 }, dli: { label: 'Light today (DLI)', unit: 'mol/m²', digits: 1 }, lux: { label: 'Light level', unit: 'lux', digits: 0 }, leaf_temp: { label: 'Leaf temperature', unit: '°C', digits: 1 },
   pressure: { label: 'Air pressure', unit: 'hPa', digits: 0 }, flow: { label: 'Water flow', unit: 'L/min', digits: 1 }, level: { label: 'Tank level', unit: '%', digits: 0 }, leak: { label: 'Leak', unit: '' }, tank_empty: { label: 'Tank empty', unit: '' },
   nitrogen: { label: 'Nitrogen', unit: 'mg/kg', digits: 0 }, phosphorus: { label: 'Phosphorus', unit: 'mg/kg', digits: 0 }, potassium: { label: 'Potassium', unit: 'mg/kg', digits: 0 }, tvoc: { label: 'TVOC', unit: 'ppb', digits: 0 }, aqi: { label: 'Air quality index', unit: '', digits: 0 },
-  battery: { label: 'Battery', unit: '%', digits: 0 }, battery_v: { label: 'Battery', unit: 'V', digits: 2 }, custom: { label: 'Other', unit: '' },
+  signal: { label: 'Raw signal', unit: 'mV', digits: 0 }, battery: { label: 'Battery', unit: '%', digits: 0 }, battery_v: { label: 'Battery', unit: 'V', digits: 2 }, custom: { label: 'Other', unit: '' },
 };
 export const ORDER = Object.keys(QUANTITIES);
 export const qLabel = (q: string) => QUANTITIES[q.replace(/_night$/, '')]?.label ?? q.replace(/_/g, ' ');

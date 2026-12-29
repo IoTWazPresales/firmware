@@ -30,7 +30,7 @@ const AreaPage: FC = () => {
   const alerts = state.alerts.filter(x => x.area === a.id && !x.acked);
   const can = role !== 'viewer';
   return <Page title={a.name} action={can ? <Stack direction="row"><Button color="error" onClick={() => setRemove(true)}>Remove</Button><Button variant="outlined" onClick={() => setEdit(true)}>Settings</Button></Stack> : undefined}
-    intro={crop ? `${crop.name}, ${a.stageName}${a.stageDay ? `, day ${a.stageDay}${a.stageDays ? ' of ' + a.stageDays : ''}` : ''}. ${a.day ? 'Lights are on.' : 'It is night here.'}` : 'No crop chosen. Pick one in Settings to get targets for every stage.'}>
+    intro={crop ? `${crop.name}, ${a.stageName}${a.stageDay ? `, day ${a.stageDay}${a.stageDays ? ' of ' + a.stageDays : ''}` : ''}. ${a.day ? 'It is day here.' : 'It is night here.'}` : 'No crop chosen. Pick one in Settings to get targets for every stage.'}>
     <Stack gap={2}>{alerts.length > 0 && <Alerts list={alerts} />}
       {ideas.length > 0 && can && <Note><b>Ready to automate:</b> {ideas.map(i => `${i.name} (${state.outputs.find(o => o.id === i.output)?.name})`).join(', ')}. They follow the crop targets and you can change them later.<br />
         <Button size="small" disabled={busy} onClick={() => run(async () => { for (const r of ideas) await post('rules', r); }, 'Automations are running')}>Set these up</Button></Note>}

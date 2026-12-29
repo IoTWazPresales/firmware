@@ -4,7 +4,7 @@ import { Range } from '../lib/types';
 import { num, withUnit } from '../lib/format';
 
 type P = [number, number | null];
-const niceStep = (span: number) => { const p = Math.pow(10, Math.floor(Math.log10(span))); const f = span / p; return (f > 5 ? 2 : f > 2 ? 1 : f > 1 ? 0.5 : 0.2) * p; };
+const niceStep = (span: number) => { const p = Math.pow(10, Math.floor(Math.log10(span))); const f = span / p; return (f > 5 ? 10 : f > 2 ? 5 : f > 1 ? 2 : 1) * p; };
 
 // One quantity per chart. The band is the crop target.
 export const LineChart: FC<{ quantity: string; points: P[]; from: number; to: number; band?: Range; gapS: number; height?: number }> = ({ quantity, points, from, to, band, gapS, height = 180 }) => {
@@ -18,7 +18,7 @@ export const LineChart: FC<{ quantity: string; points: P[]; from: number; to: nu
   let lo = Math.min(...vals.map(p => p[1])), hi = Math.max(...vals.map(p => p[1]));
   if (band) { if (band[0] !== null) lo = Math.min(lo, band[0]!); if (band[1] !== null) hi = Math.max(hi, band[1]!); }
   if (hi - lo < 1e-6) { hi += 1; lo -= 1; }
-  const step = niceStep((hi - lo) / 3 * 1.2); lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+  const step = niceStep((hi - lo) / 4); lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
   const L = 44, R = 8, T = 8, B = 22;
   const x = (s: number) => L + (s - from) / (to - from) * (w - L - R), y = (v: number) => T + (hi - v) / (hi - lo) * (height - T - B);
   let d = '', prev = 0;

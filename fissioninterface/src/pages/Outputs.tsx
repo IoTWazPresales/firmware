@@ -47,7 +47,7 @@ const Outputs: FC = () => {
   const { state, role } = useStore();
   const [edit, setEdit] = useState<Output | 'new' | null>(null);
   const used = new Set(state.outputs.map(o => `${o.node}|${o.ch}`));
-  const slots: Slot[] = [...((state.system?.connectors ?? []) as string[]).map((label, ch) => ({ node: '', ch, label })), ...((state.system?.nodes ?? []) as any[]).flatMap(n => Array.from({ length: n.channels }, (_, ch) => ({ node: n.id, ch, label: `${n.name || n.id}, relay ${ch + 1}` })))].filter(s => !used.has(`${s.node}|${s.ch}`));
+  const slots: Slot[] = [...state.board.connectors.map((label, ch) => ({ node: '', ch, label })), ...state.nodes.flatMap(n => Array.from({ length: n.channels }, (_, ch) => ({ node: n.id, ch, label: `${n.name}, relay ${ch + 1}` })))].filter(s => !used.has(`${s.node}|${s.ch}`));
   const button = role !== 'viewer' ? <Button variant="contained" disabled={!slots.length} onClick={() => setEdit('new')}>Add an output</Button> : undefined;
   return <Page title="Outputs" action={state.outputs.length ? button : undefined} intro="Auto follows your automations. On and Off are manual and return to Auto after the time you choose.">
     {state.outputs.length ? <Grid min={290}>{state.outputs.map(o => <OutputCard key={o.id} o={o} onEdit={() => setEdit(o)} />)}</Grid> : <Empty title="No outputs yet" text="Tell the controller what is plugged into its output connectors: a pump, a light, a fan." action={button} />}

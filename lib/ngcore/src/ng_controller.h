@@ -50,6 +50,7 @@ struct Sensor {
 
 enum class Mode { Auto, On, Off };
 
+static constexpr float OUTPUT_MAX_AMPS = 5;   // the outputs on the board have a 5 A fuse
 struct Output {
   std::string id, name, type = "other";  // pump valve light fan heater cooler humidifier dehumidifier doser other
   std::string node;              // empty = on this board, else a relay board id

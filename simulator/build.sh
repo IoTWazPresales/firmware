@@ -1,13 +1,25 @@
 #!/bin/bash
-# Builds the browser simulator: one HTML file with the real control core inside.
+# Builds the board simulator: one HTML file with the real firmware inside, compiled for the browser.
 # Needs Emscripten (em++ on the PATH or EMXX set) and `npm ci` done in fissioninterface.
+#   SKIP_WEB=1  uses the interface as it was last built
 set -e
 cd "$(dirname "$0")/.."
 OUT=${1:-simulator/dist}; mkdir -p "$OUT" .pio/sim
 AJ=${ARDUINOJSON:-$(ls -d .pio/libdeps/native/ArduinoJson/src "$HOME"/.platformio/lib/ArduinoJson/src 2>/dev/null | head -1)}
-FLAGS="-std=gnu++17 -O2 -fexceptions -I$AJ -Ilib/ngcore/src -Ilib/ngsim/src"
-export EMXX=${EMXX:-em++} FLAGS
-ls lib/ngcore/src/*.cpp lib/ngsim/src/*.cpp simulator/sim.cpp | xargs -P"$(nproc)" -I{} bash -c 'o=.pio/sim/$(basename {}).o; if [ ! -f $o ] || [ -n "$(find {} lib simulator -newer $o \( -name "*.h" -o -path {} \) | head -1)" ]; then $EMXX $FLAGS -c {} -o $o; fi'
-$EMXX -O2 -fexceptions .pio/sim/*.o -o .pio/sim/core.js -sMODULARIZE -sEXPORT_NAME=NeuroGrowSim -sSINGLE_FILE -sALLOW_MEMORY_GROWTH -sENVIRONMENT=web,node -sEXPORTED_RUNTIME_METHODS=ccall,cwrap -sSTACK_SIZE=1048576
+export EMXX=${EMXX:-em++}
+INC="-I$AJ -Isimulator/chip/include -Ilib/ngcore/src -Ilib/nggateway/src -Ilib/sx1302/src"
+CXX="-std=gnu++17 -Os -fno-exceptions -DSIMULATOR -Wno-unused-command-line-argument"
+VERSION="${FW_VERSION:-2.0.0}"
+compile() {   # name of the program, flags, files
+  local dir=.pio/sim/$1 flags="$2"; shift 2; mkdir -p "$dir"
+  export dir; export ALL="$CXX $INC $flags"
+  printf '%s\n' "$@" | xargs -P"$(nproc)" -I{} bash -c 'o=$dir/$(basename {}).o; if [ ! -f $o ] || [ -n "$(find {} src relay_board simulator/chip lib -newer $o \( -name "*.h" -o -path {} \) | head -1)" ]; then case {} in *.c) x="-x c -std=gnu11 -w";; *) x="-include chip.h";; esac; f="$ALL"; [ "${o%.c.o}" = "$o" ] || f="${f/-std=gnu++17 /}"; $EMXX $f $x -c {} -o $o || exit 255; fi'
+  $EMXX -Os "$dir"/*.o -o "$dir.js" -sASYNCIFY -sASYNCIFY_STACK_SIZE=65536 -sMODULARIZE -sEXPORT_NAME=NeuroGrow_$(basename "$dir") -sSINGLE_FILE -sALLOW_MEMORY_GROWTH -sENVIRONMENT=web,node -sSTACK_SIZE=1048576 \
+    -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,FS,HEAPU8,UTF8ToString,stringToNewUTF8 -sEXPORTED_FUNCTIONS=_malloc,_free -sFORCE_FILESYSTEM -sINCOMING_MODULE_JS_API=wasmBinary,instantiateWasm,print,printErr
+}
+compile main "-DMAIN_BOARD -DBOARD_NEUROGROW_V19 -DFW_BOARD=\"neurogrow-v19\" -DFW_VERSION=\"$VERSION\"" src/*.cpp lib/ngcore/src/*.cpp lib/nggateway/src/*.cpp lib/sx1302/src/*.c simulator/chip/chip.cpp
+compile relay "-DRELAY_PINS=25,26,14,13 -DRELAY_ACTIVE_LOW=1 -DLED_PIN=2 -DBUTTON_PIN=27 -DFW_VERSION=\"$VERSION\"" relay_board/main.cpp lib/ngcore/src/*.cpp simulator/chip/chip.cpp simulator/chip/lse01.cpp
+ls -la .pio/sim/*.js | awk '{print $9, int($5/1024) " kB"}'
+[ -n "$CORE_ONLY" ] && exit 0
 if [ -z "$SKIP_WEB" ]; then (cd fissioninterface && CI=false GENERATE_SOURCEMAP=false npm run build >/dev/null); fi
 python3 simulator/pack.py "$OUT"

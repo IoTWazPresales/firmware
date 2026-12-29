@@ -535,8 +535,9 @@ void Controller::applyOutputs() {
       // Load current
       float amps;
       o.amps = o.node.empty() && hal.outputCurrent(o.ch, amps) ? amps : NAN;
-      if (o.on && now - o.since > 2000 && std::isfinite(o.amps)) {
-        if (std::isfinite(o.maxAmps) && o.amps > o.maxAmps) { if (++o.overCount >= 2 || o.amps > o.maxAmps * 1.5f) o.trip = fmt("Drew %.2f A, the limit is %.2f A", o.amps, o.maxAmps); }
+      if (o.on && std::isfinite(o.amps) && now - o.since > (o.amps > OUTPUT_MAX_AMPS * 1.5f ? 800 : 2000)) {   // motors draw more while they start
+        float most = std::isfinite(o.maxAmps) ? std::min(o.maxAmps, OUTPUT_MAX_AMPS) : OUTPUT_MAX_AMPS;   // without a limit of its own: stop before the fuse blows
+        if (o.amps > most) { if (++o.overCount >= 2 || o.amps > most * 1.5f) o.trip = fmt("Drew %.2f A, the limit is %.2f A", o.amps, most); }
         else o.overCount = 0;
       }
       alert("load_" + o.id, o.on && now - o.since > 10000 && std::isfinite(o.amps) && std::isfinite(o.minAmps) && o.amps < o.minAmps * std::max(o.level, 0.2f), "warning", "'" + o.name + "' is on but draws almost no current. Check the device and its plug.");

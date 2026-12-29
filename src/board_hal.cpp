@@ -3,6 +3,7 @@
 #include <OneWire.h>
 #include <Wire.h>
 #include <dirent.h>
+#include <driver/gpio.h>
 #include <driver/uart.h>
 #include <esp_task_wdt.h>
 #include <sys/stat.h>
@@ -52,7 +53,7 @@ void BoardHal::housekeeping() {
     ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500));   // a relay switches at once, otherwise twice a second
     if (BOARD.expander) {
       if (writeExpander()) fails = 0;
-      else { std::lock_guard<std::recursive_mutex> g(i2cMx); recoverBus(); if (writeExpander()) fails = 0; else fails++; }
+      else { std::lock_guard<std::recursive_mutex> g(i2cMx); if (BOARD.mux) resetMux(); else recoverBus(); if (writeExpander()) fails = 0; else fails++; }
       _expanderFails = fails;
       if (fails > 3) { delayMs(2000); continue; }   // leave the bus to the others
     }
@@ -118,7 +119,12 @@ void BoardHal::recoverBus() {   // a sensor that hangs half way through a byte h
   for (int i = 0; i < 10; i++) { digitalWrite(BOARD.scl, LOW); delayMicroseconds(5); digitalWrite(BOARD.scl, HIGH); delayMicroseconds(5); }
   Wire.begin(BOARD.sda, BOARD.scl, BOARD.mux ? 400000u : 100000u); Wire.setTimeOut(50);
 }
-void BoardHal::resetMux() { expander &= ~(1 << 5); writeExpander(); delayMs(1); expander |= 1 << 5; writeExpander(); recoverBus(); }
+void BoardHal::resetMux() {
+  // From v20 on the reset line has its own pin: a sensor that holds the data line down also cuts off the relay chip, which
+  // resets the multiplexer on v19
+  if (BOARD.muxReset >= 0) { digitalWrite(BOARD.muxReset, LOW); pinMode(BOARD.muxReset, OUTPUT); digitalWrite(BOARD.muxReset, LOW); delayMs(1); digitalWrite(BOARD.muxReset, HIGH); }
+  expander &= ~(1 << 5); writeExpander(); delayMs(1); expander |= 1 << 5; writeExpander(); recoverBus();
+}
 bool BoardHal::muxed(uint8_t ch, uint8_t addr, const uint8_t* w, size_t wn, uint8_t* r, size_t rn) {
   beat = millis();
   if (wn > 120 || rn > 128) return false;
@@ -176,6 +182,9 @@ void BoardHal::use(uint8_t port, Use u) {
   int pin = BOARD.port[port].pin;
   if (_use[port] == Pulse) detachInterrupt(pin);
   pinMode(pin, u == Digital || u == Pulse ? (BOARD.port[port].pull ? INPUT_PULLUP : INPUT) : INPUT);
+#ifndef QEMU
+  if (u == Wire1) gpio_set_drive_capability((gpio_num_t)pin, GPIO_DRIVE_CAP_3);   // 1k in series: pull the wire down as hard as possible
+#endif
   if (u == Pulse) attachInterruptArg(pin, onPulse, (void*)(intptr_t)port, FALLING);
   _use[port] = u;
 }

@@ -5,7 +5,7 @@
 
 using namespace ng;
 namespace leds {
-// Chain order on the board: X5..X9 sensor ports, X10..X13 I2C ports, X1 = RS-485 bus 2, X2 = RS-485 bus 1, system
+// Chain order as the lights sit on the board: X1 = RS-485 bus 2, X2 = RS-485 bus 1, X5..X9 sensor ports, X10..X13 I2C ports, system
 static constexpr uint32_t OFF = 0, GOOD = 0x001800, WARN = 0x201000, BAD = 0x300000, INFO = 0x000820;
 void show(Controller& c) {
   if (BOARD.leds < 0) return;
@@ -18,7 +18,7 @@ void show(Controller& c) {
     uint64_t now = hal.ms();
     for (auto& s : c.sensors) {
       if (!s.enabled || !s.drv || isWireless(s.drv->bus)) continue;
-      int i = s.drv->bus == Bus::I2C ? 5 + s.conn.port : s.drv->bus == Bus::Modbus ? 10 - s.conn.port : s.conn.port;
+      int i = s.drv->bus == Bus::I2C ? 7 + s.conn.port : s.drv->bus == Bus::Modbus ? 1 - s.conn.port : 2 + s.conn.port;
       if (i < 0 || i > 10) continue;
       bool fresh = s.lastOkMs && now - s.lastOkMs <= s.stale() * 1000ull;
       rank[i] = std::max(rank[i], fresh ? (s.failsInRow ? 2 : 1) : s.lastOkMs || s.fails > 3 ? 3 : 2);

@@ -8,6 +8,11 @@ env.Append(CPPDEFINES=[("FW_VERSION", env.StringifyMacro(v))])
 
 # One file for a new board: bootloader, partitions and program together, to be written at address 0
 def merge(source, target, env):
+    tag = [x[1] for x in env.get("CPPDEFINES", []) if isinstance(x, (list, tuple)) and x[0] == "FW_BOARD"]
+    if tag:   # without this mark the controller refuses the file as an update
+        mark = ("NEUROGROW-FW|%s|" % str(tag[0]).replace("\\", "").strip('"')).encode()
+        if mark not in open(env.subst("$BUILD_DIR/firmware.bin"), "rb").read():
+            print("The update mark %s is missing in firmware.bin" % mark); return 1
     out = env.subst("$BUILD_DIR/factory.bin")
     parts = [x for a, b in env.get("FLASH_EXTRA_IMAGES", []) for x in (env.subst(str(a)), env.subst(str(b)))]
     flash = env.BoardConfig().get("upload.flash_size", "16MB")

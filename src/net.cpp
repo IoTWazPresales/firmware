@@ -17,8 +17,8 @@ extern const uint8_t page_start[] asm("_binary_web_index_html_gz_start");
 extern const uint8_t page_end[] asm("_binary_web_index_html_gz_end");
 
 // Written into every firmware file, and looked for in every uploaded one
-extern const char fwTag[];
-const char fwTag[] __attribute__((used)) = "NEUROGROW-FW|" FW_BOARD "|" FW_VERSION "|";
+// (printed at the start as well: the linker drops what nobody uses)
+extern const char fwTag[] = "NEUROGROW-FW|" FW_BOARD "|" FW_VERSION "|";
 
 namespace net {
 static Controller* ctl; static Api* api;

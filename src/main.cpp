@@ -19,6 +19,7 @@ static volatile uint32_t controlTicks;
 
 extern "C" bool verifyRollbackLater() { return true; }   // a new version has to prove itself first, see control()
 
+extern const char fwTag[];   // net.cpp
 static void control(void*) {
   esp_task_wdt_add(nullptr);
   TickType_t next = xTaskGetTickCount();
@@ -80,7 +81,7 @@ void setup() {
   hal.outputsOff();
   Serial.setRxBufferSize(2048);
   Serial.begin(115200);
-  Serial.printf("\nNeuroGrow %s on %s\n", FW_VERSION, BOARD.name);
+  Serial.printf("\nNeuroGrow %s on %s\n%s\n", FW_VERSION, BOARD.name, fwTag);
   if (BOARD.button >= 0) pinMode(BOARD.button, INPUT_PULLUP);
   esp_task_wdt_init(20, true);
   bool storage = hal.begin();

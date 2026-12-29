@@ -1,7 +1,7 @@
 #include "WiFiSettingsService.h"
-#include "WiFiCredentials.h"
 #include "WiFiStatus.h"
 #include <LittleFS.h>
+#include <ESPmDNS.h>
 WiFiSettingsService::WiFiSettingsService(AsyncWebServer* server) : _server(server), _lastConnectionAttempt(0) {
   // Don't do anything in constructor - all initialization in begin()
   // Route registration moved to begin() to avoid issues during global construction
@@ -35,38 +35,18 @@ void WiFiSettingsService::begin() {
   // Load settings after LittleFS is mounted
   loadSettings();
   
-  // Set up WiFi event handlers
-  WiFi.onEvent(onStationModeDisconnected, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
-  WiFi.onEvent(onStationModeStop, ARDUINO_EVENT_WIFI_STA_STOP);
-  
-  // Initialize AP mode if no credentials, or start STA connection if credentials exist
-  // manageSTA() will be called from loop() to handle connection
-  if (!_settings.ssid.isEmpty()) {
-    Serial.println("Saved WiFi credentials found: " + _settings.ssid);
-    // Connection will be attempted in manageSTA() via loop()
-  } else {
-    Serial.println("No saved WiFi credentials - AP mode will start");
-    // AP mode will be started in manageSTA() via loop()
-  }
+  // The setup AP and the station connection are both driven by manageSTA() from
+  // loop(), so begin() never blocks and there is only one place that starts them.
 }
 
 void WiFiSettingsService::loop() {
-  if (_isScanning) return; 
-  
+  if (_isScanning) return;
+
   unsigned long currentMillis = millis();
   if (!_lastConnectionAttempt || (currentMillis - _lastConnectionAttempt) >= WIFI_RECONNECTION_DELAY) {
-    _lastConnectionAttempt = currentMillis;
+    _lastConnectionAttempt = currentMillis ? currentMillis : 1;
     manageSTA();
   }
-  
-  // Reduced Serial output - only log status changes
-  static wl_status_t lastStatus = WL_NO_SHIELD;
-  wl_status_t currentStatus = WiFi.status();
-  if (currentStatus != lastStatus) {
-    Serial.printf("WiFi Status: %d\n", currentStatus);
-    lastStatus = currentStatus;
-  }
-  // Removed blocking delay(1000) - let RTOS handle scheduling
 }
 
 void WiFiSettingsService::WiFiSettings::fromJson(JsonObject& root) {
@@ -107,7 +87,6 @@ void WiFiSettingsService::loadSettings() {
       if (!error && doc.is<JsonObject>()) {
         JsonObject root = doc.as<JsonObject>();
         _settings.fromJson(root);
-        Serial.println("WiFi settings loaded from file");
         return;
       }
     }
@@ -118,7 +97,6 @@ void WiFiSettingsService::loadSettings() {
   _settings.password = "";
   _settings.hostname = "NeuroGrow";
   _settings.staticIPConfig = false;
-  Serial.println("No saved WiFi settings - AP mode will start");
 }
 
 void WiFiSettingsService::saveSettings() {
@@ -143,86 +121,78 @@ void WiFiSettingsService::saveSettings() {
 }
 
 void WiFiSettingsService::reconfigureWiFiConnection() {
-  // reset last connection attempt to force loop to reconnect immediately
+  // Drop the old connection (radio stays on, so the setup AP survives) and let
+  // the next loop() start a fresh attempt with the new settings.
+  WiFi.disconnect(false);
+  _wasConnected = false;
+  _lastBegin = 0;
   _lastConnectionAttempt = 0;
-
-// disconnect and de-configure wifi
-if (WiFi.status() == WL_CONNECTED) {
-    if (WiFi.disconnect(true)) {
-      _stopping = true;
-      delay(1000);  // Add a small delay to avoid immediate reconnection attempts
-    }
-  }
 }
 
-void WiFiSettingsService::manageSTA() {
-  if (WiFi.isConnected()) {
-    // If connected, ensure AP is disabled to save power
-    if (WiFi.getMode() != WIFI_STA) {
-      WiFi.mode(WIFI_STA);
-      Serial.println("WiFi connected - AP mode disabled");
-    }
-    return;
-  }
-  
-  // If SSID is empty or not configured, start AP mode for setup
-  if (_settings.ssid.isEmpty()) {
-    if (WiFi.getMode() != WIFI_AP && WiFi.getMode() != WIFI_AP_STA) {
-      Serial.println("No WiFi credentials - Starting AP mode for setup");
-      WiFi.mode(WIFI_AP_STA);
-      delay(100);
-    }
-    
-    // Create AP name with MAC address identifier (last 4 digits)
-    if (!WiFi.softAPgetStationNum()) {  // Only start if not already started
-      String macAddr = WiFi.macAddress();
-      macAddr.replace(":", "");
-      String apSSID = "NeuroGrow-" + macAddr.substring(macAddr.length() - 4);
-      
-      // Start AP
-      bool apStarted = WiFi.softAP(apSSID.c_str(), "setup12345678", 1, 0, 4);
-      
-      if (!apStarted) {
-        Serial.println("ERROR: Failed to start AP mode!");
-        return;
-      }
-      
-      delay(200);  // Give AP time to initialize
-      
-      // Configure AP IP
-      IPAddress apIP(192, 168, 4, 1);
-      IPAddress gateway(192, 168, 4, 1);
-      IPAddress subnet(255, 255, 255, 0);
-      WiFi.softAPConfig(apIP, gateway, subnet);
-      
-      Serial.print("AP Mode started! IP: ");
-      Serial.println(WiFi.softAPIP());
-      Serial.print("AP SSID: ");
-      Serial.println(apSSID);
-      Serial.println("AP Password: setup12345678");
-    }
-    return;
-  }
+void WiFiSettingsService::startSetupAP() {
+  if (_apRunning) return;
 
-  // Try to connect to configured WiFi
-  // Keep AP available as fallback during connection attempt
   if (WiFi.getMode() != WIFI_AP_STA) {
     WiFi.mode(WIFI_AP_STA);
     delay(100);
   }
-  
-  static unsigned long lastConnectAttempt = 0;
-  unsigned long now = millis();
-  if (now - lastConnectAttempt < 5000) {
-    return;  // Don't attempt connection too frequently
+
+  // Name the AP after the last 4 MAC digits so several units can be told apart
+  String mac = WiFi.macAddress();
+  mac.replace(":", "");
+  String apSSID = "NeuroGrow-" + mac.substring(mac.length() - 4);
+
+  if (!WiFi.softAP(apSSID.c_str(), "setup12345678", 1, 0, 4)) {
+    Serial.println("Setup AP failed to start, will retry");
+    return;
   }
-  lastConnectAttempt = now;
-  
+  delay(200);  // the AP interface must be up before its IP can be set
+  IPAddress apIP(192, 168, 4, 1);
+  WiFi.softAPConfig(apIP, apIP, IPAddress(255, 255, 255, 0));
+  _apRunning = true;
+  Serial.printf("Setup AP: %s at %s\n", apSSID.c_str(), WiFi.softAPIP().toString().c_str());
+}
+
+void WiFiSettingsService::manageSTA() {
+  unsigned long now = millis();
+
+  if (WiFi.isConnected()) {
+    if (!_wasConnected) {
+      _wasConnected = true;
+      _connectedSince = now;
+      Serial.printf("WiFi connected: %s\n", WiFi.localIP().toString().c_str());
+      // mDNS must be restarted whenever the station gets a new address
+      MDNS.end();
+      String host = _settings.hostname.isEmpty() ? String("neurogrow") : _settings.hostname;
+      if (MDNS.begin(host.c_str())) MDNS.addService("http", "tcp", 80);
+    }
+    // Leave the AP up briefly so the setup page can still show the new address
+    if (_apRunning && now - _connectedSince >= WIFI_AP_LINGER) {
+      WiFi.softAPdisconnect(true);
+      _apRunning = false;
+    }
+    return;
+  }
+
+  if (_wasConnected) {
+    _wasConnected = false;
+    Serial.println("WiFi connection lost");
+  }
+
+  // Not connected: always keep a way in, with or without saved credentials
+  startSetupAP();
+  if (_settings.ssid.isEmpty()) return;
+
+  // WiFi.begin() restarts the handshake, so give each attempt time to finish.
+  if (_lastBegin && now - _lastBegin < WIFI_CONNECT_TIMEOUT) return;
+  _lastBegin = now;
+
+  WiFi.setHostname(_settings.hostname.isEmpty() ? "NeuroGrow" : _settings.hostname.c_str());
+  if (_settings.staticIPConfig) {
+    WiFi.config(_settings.localIP, _settings.gatewayIP, _settings.subnetMask, _settings.dnsIP1, _settings.dnsIP2);
+  }
   Serial.println("Connecting to WiFi: " + _settings.ssid);
   WiFi.begin(_settings.ssid.c_str(), _settings.password.c_str());
-  
-  // Non-blocking connection check (will complete in loop)
-  // Connection status will be checked on next loop iteration
 }
 
 void WiFiSettingsService::handleSettingsRequest(AsyncWebServerRequest* request) {
@@ -235,19 +205,15 @@ void WiFiSettingsService::handleSettingsRequest(AsyncWebServerRequest* request) 
 }
 
 void WiFiSettingsService::handleSaveSettingsRequest(AsyncWebServerRequest* request, uint8_t* data, size_t len) {
-  Serial.println("[WiFiSettingsService] Received POST request to save WiFi settings");
-  
   DynamicJsonDocument jsonDoc(1024);
   DeserializationError error = deserializeJson(jsonDoc, (char*)data, len);
   
   if (error) {
-    Serial.printf("[WiFiSettingsService] JSON parse error: %s\n", error.c_str());
     request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Invalid JSON\"}");
     return;
   }
   
   if (!jsonDoc.is<JsonObject>()) {
-    Serial.println("[WiFiSettingsService] Invalid JSON structure");
     request->send(400, "application/json", "{\"status\":\"error\",\"message\":\"Invalid JSON structure\"}");
     return;
   }
@@ -266,8 +232,6 @@ void WiFiSettingsService::handleSaveSettingsRequest(AsyncWebServerRequest* reque
   // Force immediate connection attempt
   _lastConnectionAttempt = 0;
   
-  Serial.println("[WiFiSettingsService] WiFi settings saved, reconnecting...");
-  
   // Return updated settings
   DynamicJsonDocument responseDoc(1024);
   JsonObject responseRoot = responseDoc.to<JsonObject>();
@@ -276,17 +240,3 @@ void WiFiSettingsService::handleSaveSettingsRequest(AsyncWebServerRequest* reque
   serializeJson(responseDoc, response);
   request->send(200, "application/json", response);
 }
-
-#ifdef ESP32
-void WiFiSettingsService::onStationModeDisconnected(WiFiEvent_t event, WiFiEventInfo_t info) {
-  WiFi.disconnect(true);
-}
-
-void WiFiSettingsService::onStationModeStop(WiFiEvent_t event, WiFiEventInfo_t info) {
-  
-}
-#elif defined(ESP8266)
-void WiFiSettingsService::onStationModeDisconnected(const WiFiEventStationModeDisconnected& event) {
-  WiFi.disconnect(true);
-}
-#endif

@@ -100,27 +100,24 @@ void clearSupabaseCredentials() {
 }
 void setup() {
     Serial.begin(115200);
-    delay(2000);  // Longer delay to ensure Serial is fully ready
-    Serial.println("\n=== NEUROGROW BOOT ===");
+    delay(2000);
+    Serial.println("Boot");
     Serial.flush();
     
     Logger::setLevel(LogLevel::INFO);
-    Logger::info("Firmware starting");
     
-    ErrorRecovery::restoreCriticalState();
-    ErrorRecovery::saveCriticalState();
-    
-    esp32React.begin();
-    
-    // ─── TASK WATCHDOG ──────────────────────────────────────────────
     esp_task_wdt_init(30, /* panic */ false);
     
-    // ─── Mount LittleFS ───────────────────────────────────────────
     bool littlefsMounted = LittleFS.begin(true);
     if (!littlefsMounted) {
-        Serial.println("LittleFS Mount Failed");
-    } else {
-        Serial.println("LittleFS OK");
+        Serial.println("FS fail");
+        Serial.flush();
+    }
+    
+    // ErrorRecovery needs LittleFS to be mounted before accessing it
+    ErrorRecovery::restoreCriticalState();
+    ErrorRecovery::saveCriticalState();
+    // esp32React.begin() is called later after LittleFS is mounted (Preferences needs it)
         
         if (!LittleFS.exists("/config.json")) {
             fileSystem.writeFile(LittleFS, "/config.json", "{}");
@@ -177,11 +174,7 @@ void setup() {
         if (!LittleFS.exists("/index.html")) {
             Serial.println("⚠️ index.html missing from filesystem");
         }
-    }
-      
-     
-      delay(1000);
-       
+    
     DefaultHeaders::Instance().addHeader("Access-Control-Allow-Origin", "*");
     DefaultHeaders::Instance().addHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, x-device-api-key, X-Device-Api-Key");
     DefaultHeaders::Instance().addHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
@@ -235,6 +228,10 @@ void setup() {
         
         request->send(200, "application/json", "{\"status\":\"success\",\"message\":\"Device disconnected and credentials cleared\"}");
     });
+    
+    // ESP32React handles CORS headers, but we need to call begin() after LittleFS is mounted
+    esp32React.begin();
+    
     // Fallback for 404: if it's an API route, return 404; else serve index.html for SPA routing
     server.onNotFound([](AsyncWebServerRequest *request){
         String url = request->url();
@@ -246,34 +243,23 @@ void setup() {
         }
     });
 
-    // Initialize WiFi FIRST (required for TCP/IP stack)
-    // WiFi mode will be set by WiFiSettingsService after loading settings
-    Serial.println("Initializing WiFi...");
-    Serial.flush();
-    WiFi.mode(WIFI_AP_STA);  // Start in AP_STA mode, WiFiSettingsService will manage it
+    // The TCP/IP stack must be up before server.begin(). WiFiSettingsService
+    // owns the setup access point and the station connection from here on.
+    WiFi.mode(WIFI_AP_STA);
     delay(100);
     
-    // Initialize WiFiScanner and trigger pre-scan (before clients connect)
+    // Initialize WiFiStatus event handlers after WiFi is initialized
+    wifiStatus.begin();
+
     wifiScanner.begin();
     wifiScanner.preScanNetworks();
     
-    // Now start WiFi Settings Service (for future STA connection)
-    Serial.println("Starting WiFi Settings Service...");
-    Serial.flush();
     wifiSettingsService.begin();
-    Serial.println("WiFi Settings Service started");
-    Serial.flush();
     
-    // Start web server (TCP/IP stack is now initialized)
-    Serial.println("Starting web server...");
-    Serial.flush();
     server.begin();
-    Serial.println("Web server started on port 80");
-    Serial.flush();
    
     taskManager.begin();
     
-    // Initialize SensorDataCollector and DataLogger after sensors are initialized
     dataCollector = new SensorDataCollector(
         sensorManager.getFirstPH(),
         sensorManager.getFirstTemperatureSensor(),
@@ -296,7 +282,6 @@ void setup() {
     }
     
     if (configEmpty) {
-        Serial.println("🔍 Config empty, attempting auto-detection...");
         try {
             sensorManager.autoDetectSensors(&scanner);
             sensorManager.loadConfig(); // Reload after auto-detection
@@ -305,20 +290,14 @@ void setup() {
         }
     }
     
-    Serial.println("=== HYBRID DEVICE READY ===");
-    Serial.println("Device MAC: " + WiFi.macAddress());
-    Serial.println("Local IP: " + WiFi.localIP().toString());
-    Serial.println("💡 Communication modes:");
-    Serial.println("   📡 HTTP: Device registration & fallback");
-    Serial.println("   🔗 MQTT: Real-time sensor data & relay control");
-    Serial.println("   🌉 Bridge: MQTT ↔ Supabase synchronization");
-    Serial.println("   ⚡ WebSocket: Real-time updates on /ws");
-    
     webSocketService.begin();
     sensorSubmissionService.begin();
+    driverPackageService.begin();  // Initialize after LittleFS is mounted
+    scannerEndpoints.begin();  // Initialize routes after LittleFS is mounted
     WirelessSensorManager::begin();
     
-    Serial.println("=== SETUP COMPLETE ===");
+    Serial.println("Ready");
+    Serial.flush();
 }
 
 void loop() {

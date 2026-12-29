@@ -107,6 +107,7 @@ size_t VirtualBoard::modbus(uint8_t bus, uint32_t baud, char, const uint8_t* tx,
 }
 
 bool VirtualBoard::analogMv(uint8_t port, float& mv) {
+  if (fixedMv >= 0) { mv = fixedMv; return true; }
   if (port > 1) { mv = 0; return true; }
   mv = dead.count(port ? "soil2" : "soil1") ? 5 : 2600 - 14 * room.soil[port] + noise(6);   // unplugged = pulled low
   return true;

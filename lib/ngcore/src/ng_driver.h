@@ -41,6 +41,7 @@ struct Driver {
   uint32_t baud = 9600;
   char parity = 'N';
   int dhtType = 22;
+  std::string input;             // analog: "" up to 3.1 V directly, "0-10v" or "4-20ma"
   std::string format = "fixed";  // fixed | tlv | lpp | json (wireless payloads)
   int fport = 0;                 // LoRaWAN port, 0 = any
   std::string bleName;           // advertised-name prefix
@@ -64,9 +65,10 @@ struct Conn {
   uint32_t baud = 0;    // 0 = driver default
   uint64_t rom = 0;     // 1-Wire
   std::string dev;      // LoRaWAN DevEUI, BLE MAC or push device id
+  std::string input;    // analog: how the port's jumper is set: direct, 0-10v or 4-20ma. Empty = as the driver says
   void load(JsonVariantConst);
   void save(JsonObject) const;
-  bool operator==(const Conn& o) const { return port == o.port && addr == o.addr && rom == o.rom && dev == o.dev; }
+  bool operator==(const Conn& o) const { return port == o.port && addr == o.addr && rom == o.rom && dev == o.dev && input == o.input; }
 };
 
 struct ReadResult {
@@ -89,6 +91,7 @@ struct DriverState {
 ReadResult readSensor(Hal&, const Driver&, const Conn&, DriverState&);
 ReadResult decodePayload(const Driver&, const Bytes& payload, const DriverState& = {});
 ReadResult decodeJson(const Driver&, JsonVariantConst);
+bool validInput(const std::string&);
 bool detectSensor(Hal&, const Driver&, const Conn&);
 
 uint16_t modbusCrc(const uint8_t*, size_t);

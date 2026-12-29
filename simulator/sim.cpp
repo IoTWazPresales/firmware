@@ -20,7 +20,7 @@ static void boot() {
   ctl->wireless->loraRadio.ok = true; ctl->wireless->ble.ok = true;
   api.reset(new Api(*ctl));
   api->systemInfo = [](JsonObject o) {
-    o["simulator"] = true; o["version"] = "simulator"; o["board"] = "Pretend NeuroGrow v18";
+    o["simulator"] = true; o["version"] = "simulator"; o["board"] = "Pretend NeuroGrow v19";
     auto w = o["wifi"].to<JsonObject>(); w["ssid"] = "Simulated"; w["rssi"] = -52; w["ip"] = "192.168.1.50";
   };
   api->platform = [](const Request& q, const std::string&, Response& r) {

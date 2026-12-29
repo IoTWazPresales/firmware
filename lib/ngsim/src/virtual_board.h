@@ -1,5 +1,5 @@
 #pragma once
-// A pretend v18 board in a pretend grow room. Sensors answer on the same buses
+// A pretend v19 board in a pretend grow room. Sensors answer on the same buses
 // with the same bytes as the real parts, so the real drivers are exercised.
 #include <functional>
 #include <map>
@@ -45,6 +45,8 @@ class VirtualBoard : public Hal {
   bool i2c(uint8_t ch, uint8_t addr, const uint8_t* w, size_t wn, uint8_t* r, size_t rn) override;
   int modbusBuses() override { return 2; }
   size_t modbus(uint8_t bus, uint32_t baud, char parity, const uint8_t* tx, size_t n, uint8_t* rx, size_t max) override;
+  bool inputModes() override { return modes; }
+  bool modes = true; float fixedMv = -1;   // tests: every analog port reads this
   int sensorPorts() override { return 5; }
   bool analogMv(uint8_t port, float& mv) override;
   bool digital(uint8_t port, bool& l) override;

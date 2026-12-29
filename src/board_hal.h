@@ -29,6 +29,7 @@ struct BoardHal : ng::Hal {
   bool cardI2c(uint8_t addr, const uint8_t* w, size_t wn, uint8_t* r, size_t rn);   // on the gateway card
   int modbusBuses() override { return BOARD.rs485Count; }
   size_t modbus(uint8_t bus, uint32_t baud, char parity, const uint8_t* tx, size_t n, uint8_t* rx, size_t max) override;
+  bool inputModes() override { return BOARD.inputModes; }
   int sensorPorts() override { return BOARD.portCount; }
   bool analogMv(uint8_t port, float& mv) override;
   bool digital(uint8_t port, bool& level) override;

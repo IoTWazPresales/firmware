@@ -14,7 +14,7 @@ BoardHal hal;
 static std::recursive_mutex i2cMx, fsMx;
 static HardwareSerial* serials[2] = {&Serial1, &Serial2};
 static uint32_t serialBaud[2]; static char serialParity[2];
-static constexpr uint8_t EXPANDER = 0x20, MUX = 0x70, ADC = 0x48, RTC = 0x68;
+static constexpr uint8_t EXPANDER = 0x74, MUX = 0x70, ADC = 0x48, RTC = 0x68;
 static const char* ROOT = "/fs";
 
 // ---------------------------------------------------------------- outputs ---

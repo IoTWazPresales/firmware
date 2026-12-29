@@ -89,6 +89,11 @@ static std::string parse(Controller& c, JsonObjectConst j, Sensor& s) {
   if (isWireless(bus) && s.conn.dev.empty()) return "A wireless sensor needs its device id";
   if ((bus == Bus::I2C || bus == Bus::Modbus) && !s.conn.addr) { if (d->second->addresses.empty()) return "Choose the sensor's address"; s.conn.addr = d->second->addresses[0]; }
   int ports = bus == Bus::I2C ? c.hal.i2cChannels() : bus == Bus::Modbus ? c.hal.modbusBuses() : isWireless(bus) ? 256 : c.hal.sensorPorts();
+  if (!validInput(s.conn.input)) return "The input must be direct, 0-10v or 4-20ma";
+  if (bus == Bus::Analog && !c.hal.inputModes()) {
+    const std::string& in = s.conn.input.empty() ? d->second->input : s.conn.input;
+    if (!in.empty() && in != "direct") return "This board has no 0-10 V or 4-20 mA inputs. Use an RS-485 converter";
+  }
   if (s.conn.port >= ports) return "That port does not exist on this board";
   for (auto& o : c.sensors) {
     if (o.id == s.id || !o.drv || (o.drv->bus == Bus::Push) != (bus == Bus::Push)) continue;

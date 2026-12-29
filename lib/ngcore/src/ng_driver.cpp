@@ -11,9 +11,10 @@ static const struct { Bus b; const char* n; } kBuses[] = {
 const char* busName(Bus b) { for (auto& k : kBuses) if (k.b == b) return k.n; return "?"; }
 bool parseBus(const std::string& s, Bus& b) { for (auto& k : kBuses) if (s == k.n) { b = k.b; return true; } return false; }
 
+bool validInput(const std::string& s) { return s.empty() || s == "direct" || s == "0-10v" || s == "4-20ma"; }
 void Conn::load(JsonVariantConst j) {
   port = j["port"] | 0; addr = j["addr"] | 0; baud = j["baud"] | 0;
-  dev = str(j["dev"]);
+  dev = str(j["dev"]); input = str(j["input"]);
   for (auto& c : dev) c = toupper((unsigned char)c);
   rom = strtoull(str(j["rom"], "0").c_str(), nullptr, 16);
 }
@@ -22,6 +23,7 @@ void Conn::save(JsonObject j) const {
   if (addr) j["addr"] = addr;
   if (baud) j["baud"] = baud;
   if (!dev.empty()) j["dev"] = dev;
+  if (!input.empty()) j["input"] = input;
   if (rom) { char b[20]; snprintf(b, sizeof b, "%016llX", (unsigned long long)rom); j["rom"] = b; }
 }
 
@@ -125,6 +127,8 @@ DriverPtr Driver::parse(const std::string& text, std::string& err) {
   d->baud = doc["baud"] | 9600;
   d->parity = str(doc["parity"], "N")[0];
   d->dhtType = doc["dhtType"] | 22;
+  d->input = str(doc["input"]);
+  if (!validInput(d->input)) { err = "input must be direct, 0-10v or 4-20ma"; return nullptr; }
   d->format = str(doc["format"], d->bus == Bus::Push ? "json" : "fixed");
   if (d->format != "fixed" && d->format != "tlv" && d->format != "lpp" && d->format != "json") { err = "format must be fixed, tlv, lpp or json"; return nullptr; }
   d->fport = doc["fport"] | 0;
@@ -341,7 +345,17 @@ ReadResult readSensor(Hal& h, const Driver& d, const Conn& c, DriverState& st) {
     return r;
   };
   switch (d.bus) {
-    case Bus::Analog: { float mv; bool ok = h.analogMv(c.port, mv); return direct(ok, {mv}, "analog port cannot be read"); }
+    case Bus::Analog: {
+      float mv; if (!h.analogMv(c.port, mv)) return direct(false, {}, "analog port cannot be read");
+      const std::string& in = c.input.empty() ? d.input : c.input;
+      if (in == "0-10v") mv *= 4.3f;                 // 33k over 10k on the board: x is the voltage at the connector
+      else if (in == "4-20ma") {                     // 150 ohm on the board: x is the current in mA
+        mv /= 150;
+        if (mv < 3.6f) return direct(false, {}, "No current. Check the wires, the sensor's supply and the port's jumper");
+        if (mv > 20.6f) return direct(false, {}, "Too much current. Check the wires and the sensor");
+      }
+      return direct(true, {mv}, "");
+    }
     case Bus::Digital: { bool l; bool ok = h.digital(c.port, l); return direct(ok, {l ? 1.0 : 0.0}, "port cannot be read"); }
     case Bus::Dht: { float t, rh; bool ok = h.dht(c.port, d.dhtType, t, rh); return direct(ok, {t, rh}, "sensor does not answer"); }
     case Bus::OneWire: { float t; bool ok = h.ds18b20(c.port, c.rom, t); return direct(ok, {t}, "sensor does not answer"); }

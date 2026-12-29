@@ -19,6 +19,7 @@ A sensor type is a small JSON file. It says how to talk to the sensor and how to
 | `bus` | `i2c`, `modbus` (RS-485), `analog`, `digital`, `pulse`, `onewire` (DS18B20), `dht`, `lorawan`, `ble` (Bluetooth), `push` (Wi-Fi) |
 | `addresses` | I2C or Modbus addresses as decimal numbers. Needed for I2C |
 | `baud`, `parity` | Modbus only. 9600 and `"N"` when left out |
+| `input` | analog only: `"0-10v"` or `"4-20ma"` for sensors that need that jumper setting on the NeuroGrow board. Left out for signals up to 3.1 V |
 | `init`, `read` | steps, see below. `init` runs once after power-on |
 | `detect` | `{ "steps": [...], "equals": "hex" }`: how to recognise the sensor for certain. With it, the sensor is set up automatically when it is plugged in |
 | `values` | up to 40 measurements |
@@ -51,7 +52,7 @@ The replies of all reads are put behind each other, and `at` counts bytes from t
 
 **Types:** `u8 s8 u16be u16le s16be s16le u24be u24le u32be u32le s32be s32le f32be f32le f32bs ascii`. `s` is signed, `be` has the high byte first (most sensors), `f32` is a decimal number, `f32bs` one with its two registers swapped, `ascii` a number sent as text. `u16be` when left out.
 
-**What `x` is on simple ports:** analog: millivolts at the port. Digital: 0 or 1. Pulse: pulses per second, or with `"at": 1` the pulses since the last reading. DHT: `at` 0 is temperature, 1 is humidity.
+**What `x` is on simple ports:** analog: millivolts at the connector, or milliamperes with `"input": "4-20ma"`. No current is reported as a broken wire. Digital: 0 or 1. Pulse: pulses per second, or with `"at": 1` the pulses since the last reading. DHT: `at` 0 is temperature, 1 is humidity.
 
 **Quantities** the crop templates and rules use: `air_temp humidity co2 par lux soil_moisture soil_temp soil_ec soil_ph ph ec tds water_temp level tank_empty leak flow pressure nitrogen phosphorus potassium battery`. Another name works too, it is shown as it is.
 
@@ -91,4 +92,4 @@ Two common self-describing formats: `"format": "lpp"` (Cayenne) and `"format": "
 
 ## Not possible
 
-Sensors that need a secret or encrypted exchange, and sensors on a bus the board does not have (CAN, SPI, 4-20 mA without a converter). For most of these an RS-485 version or a converter exists. The analog ports take 0 to 3.1 V.
+Sensors that need a secret or encrypted exchange, and sensors on a bus the board does not have (CAN, SPI). For most of these an RS-485 version or a converter exists. The FireBeetle has no 0-10 V and 4-20 mA inputs, there the analog ports take 0 to 3.1 V.

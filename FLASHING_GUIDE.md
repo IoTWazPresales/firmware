@@ -2,11 +2,11 @@
 
 ## 1. Get the file
 
-Every build makes `factory.bin`, one file with everything in it. Take it from the latest **Build** run under Actions on GitHub, or build it yourself with [PlatformIO](https://platformio.org): `pio run -e neurogrow_v18` puts it in `.pio/build/neurogrow_v18/`.
+Every build makes `factory.bin`, one file with everything in it. Take it from the latest **Build** run under Actions on GitHub, or build it yourself with [PlatformIO](https://platformio.org): `pio run -e neurogrow_v19` puts it in `.pio/build/neurogrow_v19/`.
 
 ## 2. Write it
 
-With PlatformIO: `pio run -e neurogrow_v18 -t erase -t upload`.
+With PlatformIO: `pio run -e neurogrow_v19 -t erase -t upload`.
 
 Without it: open https://espressif.github.io/esptool-js/ in Chrome or Edge, connect, erase the flash, then write `factory.bin` at address `0x0`.
 
@@ -32,6 +32,16 @@ Do this before connecting pumps, heaters or mains voltage.
 4. Plug in one I2C and one RS-485 sensor and choose **Add a sensor, It is plugged in, find it**.
 5. Make a rule with one sensor and one output, then unplug the sensor. The output must go off and an alert must appear.
 6. Gateway card: **System** should say it listens on eight channels.
+
+## Jumpers at the sensor ports of the NeuroGrow board
+
+| Sensor | Jumper |
+|---|---|
+| up to 3.1 V, switches, pulses, DS18B20 | 1-2 |
+| 0-10 V, also 0-5 V | 3-4 |
+| 4-20 mA | two jumpers: 1-2 and 5-6 |
+
+Choose the same under **Input** when you add the sensor. The controller cannot see how a jumper is set.
 
 ## FireBeetle 2 ESP32-E pins
 

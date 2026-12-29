@@ -27,6 +27,7 @@ struct Hal {
   // Sends a raw RTU frame and returns the number of bytes received (0 = no answer)
   virtual size_t modbus(uint8_t bus, uint32_t baud, char parity, const uint8_t* tx, size_t n, uint8_t* rx, size_t max) { return 0; }
   virtual int sensorPorts() { return 0; }
+  virtual bool inputModes() { return false; }   // the sensor ports have a jumper for 0-10 V and 4-20 mA
   virtual bool analogMv(uint8_t port, float& mv) { return false; }
   virtual bool digital(uint8_t port, bool& level) { return false; }
   virtual bool pulses(uint8_t port, uint32_t& total) { return false; }

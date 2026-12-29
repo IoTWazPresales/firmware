@@ -270,6 +270,21 @@ void test_wifi_relays() {
   r.c->wireless->httpDone("relay1", true, ""); r.run(20); TEST_ASSERT_FALSE(r.alerted("node_r")); TEST_ASSERT_GREATER_THAN(1, r.b.http.size()); r.run(60); TEST_ASSERT_TRUE(r.alerted("node_r"));
   deserializeJson(d, R"({"name":"X","kind":"shelly1","host":"a/b?c"})"); id = ""; TEST_ASSERT_NOT_EQUAL(0, r.c->wireless->saveNode(d.as<JsonObjectConst>(), id).size());
 }
+void test_input_modes() {
+  Rig r; float v;
+  r.ok("drivers", R"J({"id":"depth","bus":"analog","input":"4-20ma","values":[{"id":"m","expr":"map(x,4,20,0,5)","min":0,"max":5}]})J");
+  r.b.fixedMv = 1800; r.ok("sensors", R"({"id":"d","driver":"depth","conn":{"port":0}})"); r.run(70);
+  TEST_ASSERT_TRUE(r.c->sensorValue("d.m", v)); TEST_ASSERT_FLOAT_WITHIN(0.01, 2.5, v);              // 12 mA is the middle
+  r.b.fixedMv = 5; r.run(400); TEST_ASSERT_FALSE(r.c->sensorValue("d.m", v)); TEST_ASSERT_TRUE(r.c->sensor("d")->error.find("No current") == 0);
+  r.b.fixedMv = 2325.6f; r.ok("sensors", R"({"id":"u","driver":"any_0_10v","conn":{"port":1}})"); r.run(70);
+  TEST_ASSERT_TRUE(r.c->sensorValue("u.value", v)); TEST_ASSERT_FLOAT_WITHIN(0.1, 100, v);
+  r.ok("drivers", R"({"id":"volt","bus":"analog","values":[{"id":"mv"}]})");
+  r.ok("sensors", R"({"id":"w","driver":"volt","conn":{"port":2,"input":"0-10v"}})"); r.run(70);       // any analog type can use the other jumper setting
+  TEST_ASSERT_TRUE(r.c->sensorValue("w.mv", v)); TEST_ASSERT_FLOAT_WITHIN(1, 10000, v);
+  r.boot(); TEST_ASSERT_EQUAL_STRING("0-10v", r.c->sensor("w")->conn.input.c_str());
+  TEST_ASSERT_TRUE(r.put("sensors", R"({"driver":"volt","conn":{"port":3,"input":"24v"}})").size());
+  r.b.modes = false; TEST_ASSERT_TRUE(r.put("sensors", R"({"driver":"depth","conn":{"port":3}})").size());
+}
 void test_lorawan() {
   // Published examples: AES decryption, message signature and payload, join answer
   uint8_t k[16], b[16] = {0x69,0xc4,0xe0,0xd8,0x6a,0x7b,0x04,0x30,0xd8,0xcd,0xb7,0x80,0x70,0xb4,0xc5,0x5a}; for (int i = 0; i < 16; i++) k[i] = i;
@@ -398,7 +413,7 @@ int main() {
   RUN_TEST(test_bad_drivers_are_refused); RUN_TEST(test_custom_driver_end_to_end); RUN_TEST(test_areas_are_separate); RUN_TEST(test_vpd); RUN_TEST(test_two_point_calibration);
   RUN_TEST(test_connection_conflicts); RUN_TEST(test_off_at_boot_and_settle); RUN_TEST(test_dead_sensor_switches_off); RUN_TEST(test_never_seen_sensor_keeps_off); RUN_TEST(test_hysteresis);
   RUN_TEST(test_longest_run_locks); RUN_TEST(test_overcurrent); RUN_TEST(test_leak_and_tank); RUN_TEST(test_heat_cutout); RUN_TEST(test_manual_expires); RUN_TEST(test_crash_loop_pauses_automation);
-  RUN_TEST(test_condition_does_not_flicker); RUN_TEST(test_interlock_and_stagger); RUN_TEST(test_shared_pump_follows_valves); RUN_TEST(test_remote_relay_board); RUN_TEST(test_relay_protocol_rejects_replay); RUN_TEST(test_wifi_relays); RUN_TEST(test_lorawan); RUN_TEST(test_light_cycle); RUN_TEST(test_timed_watering); RUN_TEST(test_dosing);
+  RUN_TEST(test_condition_does_not_flicker); RUN_TEST(test_interlock_and_stagger); RUN_TEST(test_shared_pump_follows_valves); RUN_TEST(test_remote_relay_board); RUN_TEST(test_relay_protocol_rejects_replay); RUN_TEST(test_wifi_relays); RUN_TEST(test_input_modes); RUN_TEST(test_lorawan); RUN_TEST(test_light_cycle); RUN_TEST(test_timed_watering); RUN_TEST(test_dosing);
   RUN_TEST(test_crop_targets_and_stages); RUN_TEST(test_scan_and_auto_setup); RUN_TEST(test_wireless_discovery); RUN_TEST(test_backup_round_trip); RUN_TEST(test_history); RUN_TEST(test_api_access); RUN_TEST(test_two_simulated_weeks);
   return UNITY_END();
 }

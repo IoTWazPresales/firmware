@@ -161,7 +161,7 @@ Response Api::route(const Request& q, const std::string& role, const std::string
     _c.wireless->dump(out["nodes"].to<JsonArray>(), false);
     _c.wireless->status(out["wireless"].to<JsonObject>());
     auto bd = out["board"].to<JsonObject>();
-    bd["i2c"] = _c.hal.i2cChannels(); bd["modbus"] = _c.hal.modbusBuses(); bd["ports"] = _c.hal.sensorPorts();
+    bd["i2c"] = _c.hal.i2cChannels(); bd["modbus"] = _c.hal.modbusBuses(); bd["ports"] = _c.hal.sensorPorts(); bd["inputModes"] = _c.hal.inputModes();
     auto cn = bd["connectors"].to<JsonArray>(); for (int i = 0; i < _c.hal.outputChannels(); i++) cn.add(_c.hal.outputLabel(i));
     if (systemInfo) systemInfo(out["system"].to<JsonObject>());
     return reply(out);

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <strings.h>
 #include "ng_history.h"
+#include "ng_wireless.h"
 
 namespace ng {
 
@@ -23,7 +24,7 @@ uint32_t Sensor::stale() const {
   return std::max<uint32_t>(intervalS * 3, 60);
 }
 
-Controller::Controller(Hal& h) : hal(h), history(new History(h)) {}
+Controller::Controller(Hal& h) : hal(h), history(new History(h)), wireless(new Wireless(*this)) {}
 Controller::~Controller() = default;
 
 Area* Controller::area(const std::string& id) { for (auto& a : areas) if (a.id == id) return &a; return nullptr; }
@@ -42,6 +43,7 @@ void Controller::begin() {
   for (int i = 0; i < hal.outputChannels(); i++) hal.setOutput(i, 0);
   _startMs = _lastTick = _lastStateSave = _lastHist = hal.ms();
   history->begin();
+  wireless->load();
   load();
 
   std::string text;
@@ -468,7 +470,7 @@ void Controller::drive(Output& o, bool on, float level, const std::string& why) 
   if (!refresh) return;
   o.lastSend = now;
   if (o.node.empty()) { hal.setOutput(o.ch, level); o.sent = true; o.sentLevel = level; }
-  else { o.reachable = hal.setRemoteOutput(o.node, o.ch, level, REMOTE_TTL_S); o.sent = o.reachable; o.sentLevel = level; }
+  else { o.reachable = wireless->setOutput(o.node, o.ch, level, REMOTE_TTL_S); o.sent = o.reachable; o.sentLevel = level; }
 }
 
 void Controller::applyOutputs() {
@@ -693,6 +695,7 @@ void Controller::tick() {
   watch();
   evalRules();
   applyOutputs();
+  wireless->tick();
   _lastTick = now;
 
   if (now - _lastHist >= 300000) {

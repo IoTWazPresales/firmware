@@ -40,8 +40,10 @@ struct Hal {
   virtual bool outputDimmable(uint8_t ch) { return false; }
   virtual void setOutput(uint8_t ch, float level) = 0;                // 0..1
   virtual bool outputCurrent(uint8_t ch, float& amps) { return false; }
-  // Remote relay board. ttl: the node must switch off by itself if not refreshed in time.
-  virtual bool setRemoteOutput(const std::string& node, uint8_t ch, float level, uint32_t ttlS) { return false; }
+
+  // --- wireless outputs. Neither may block; answers go to Wireless::relayReceived and httpDone ---
+  virtual void relaySend(const std::string& mac, const Bytes& frame) {}
+  virtual void httpCommand(const std::string& node, const std::string& url) {}
 
   // --- storage ---
   virtual bool readFile(const std::string& path, std::string& out) = 0;

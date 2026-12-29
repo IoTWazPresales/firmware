@@ -4,7 +4,7 @@
 #include "ng_driver.h"
 
 namespace ngsim {
-VirtualBoard::VirtualBoard() = default;
+VirtualBoard::VirtualBoard() { relayBoot(); }
 
 double VirtualBoard::noise(double a) { _seed = _seed * 1103515245u + 12345u; return ((_seed >> 16 & 0x7FFF) / 16383.5 - 1) * a; }
 void VirtualBoard::random(uint8_t* o, size_t n) { while (n--) { _seed = _seed * 1103515245u + 12345u; *o++ = _seed >> 16; } }
@@ -127,10 +127,41 @@ bool VirtualBoard::outputCurrent(uint8_t ch, float& a) {
   if (ch >= 2 && pumpBlocked) a *= 0.02f;
   return true;
 }
-bool VirtualBoard::setRemoteOutput(const std::string& node, uint8_t ch, float l, uint32_t) {
-  if (remoteDown.count(node)) return false;
-  auto& v = remote[node]; if (v.size() <= ch) v.resize(ch + 1); v[ch] = l;
-  return true;
+void VirtualBoard::relayBoot() {
+  relayBoard.reset(new RelayNode(4, 777, {[this](const Mac&, const Bytes& f) { if (!relayDown) _fromRelay.push_back(f); }, [](int, float) {}, [](const std::string&, const Bytes&) {}}));
+}
+void VirtualBoard::pump(Wireless& w) {
+  relayBoard->tick(now);
+  while (!_toRelay.empty() || !_fromRelay.empty()) {
+    auto a = std::move(_toRelay), b = std::move(_fromRelay); _toRelay.clear(); _fromRelay.clear();
+    for (auto& f : a) relayBoard->received("001122334455", f, now);
+    for (auto& f : b) w.relayReceived(RELAY_MAC, f, -58);
+  }
+  if (loraOff || now < _lora.next) return;
+  // The sensor: asks to join until it is let in, then reports every ten minutes (a Dragino LSE01 message)
+  Bytes key; unhex(LORA_KEY, key); Aes128 app(key.data());
+  LoraRx rx; LoraTx tx; rx.rssi = -87; rx.snr = 8; rx.tmst = now * 1000;
+  uint8_t c[16];
+  if (!_lora.joined) {
+    Bytes e; unhex(LORA_EUI, e); std::reverse(e.begin(), e.end());
+    Bytes m{0}; m.resize(9, 0); m.insert(m.end(), e.begin(), e.end()); uint16_t n = ++_lora.nonce; m.push_back(n & 255); m.push_back(n >> 8);
+    app.cmac(m.data(), m.size(), c); m.insert(m.end(), c, c + 4); rx.data = m; _lora.next = now + 30000;
+    if (!w.loraReceived(rx, tx) || tx.data.size() != 33) return;
+    Bytes d(tx.data.begin() + 1, tx.data.end()); app.encrypt(&d[0]); app.encrypt(&d[16]);
+    Bytes h{0x20}; h.insert(h.end(), d.begin(), d.end() - 4); app.cmac(h.data(), h.size(), c);
+    if (!std::equal(c, c + 4, d.end() - 4)) return;
+    for (int k = 1; k <= 2; k++) { Bytes b{(uint8_t)k}; b.insert(b.end(), d.begin(), d.begin() + 6); b.push_back(n & 255); b.push_back(n >> 8); b.resize(16, 0); app.encrypt(b.data()); (k == 1 ? _lora.nwk : _lora.app) = b; }
+    _lora.addr = d[6] | d[7] << 8 | d[8] << 16 | (uint32_t)d[9] << 24; _lora.joined = true; _lora.up = 0; _lora.next = now + 5000;
+    return;
+  }
+  _lora.next = now + 600000;
+  auto w16 = [](Bytes& b, double v) { uint16_t x = (int16_t)std::lround(v); b.push_back(x >> 8); b.push_back(x & 255); };
+  Bytes p; w16(p, 3620); w16(p, 0); w16(p, (room.soil[1] + noise(0.4)) * 100); w16(p, room.water * 100); w16(p, 480 + noise(10)); p.push_back(0);
+  lora::crypt(_lora.app, false, _lora.addr, _lora.up, p.data(), p.size());
+  Bytes m{0x40}; for (int i = 0; i < 4; i++) m.push_back(_lora.addr >> (8 * i)); m.push_back(0x80); m.push_back(_lora.up & 255); m.push_back(_lora.up >> 8); m.push_back(2); m.insert(m.end(), p.begin(), p.end());
+  lora::mic(_lora.nwk, false, _lora.addr, _lora.up, m.data(), m.size(), c); m.insert(m.end(), c, c + 4);
+  _lora.up++; rx.data = m;
+  w.loraReceived(rx, tx);
 }
 std::vector<std::string> VirtualBoard::listFiles(const std::string& d) {
   std::vector<std::string> o;

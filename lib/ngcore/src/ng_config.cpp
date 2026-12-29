@@ -1,6 +1,7 @@
 // Configuration: JSON <-> structs, validation, storage, backup
 #include <algorithm>
 #include "ng_controller.h"
+#include "ng_wireless.h"
 
 namespace ng {
 namespace {
@@ -154,6 +155,7 @@ static std::string parse(Controller& c, JsonObjectConst j, Output& o, bool isNew
   if (o.name.empty()) return "Give the output a name";
   if (o.type == "doser" && !o.maxOnS) return "A dosing pump needs a longest run time";
   if (o.node.empty() && o.ch >= c.hal.outputChannels()) return "That output does not exist on this board";
+  if (!o.node.empty()) { auto n = c.wireless->node(o.node); if (!n) return "Unknown relay board"; if (o.ch >= n->channels) return "That relay board has only " + std::to_string(n->channels) + " channels"; }
   if (o.minOnS && o.maxOnS && o.minOnS >= o.maxOnS) return "The shortest run must be below the longest run";
   for (auto& x : c.outputs) if (x.id != o.id && x.node == o.node && x.ch == o.ch) return "'" + x.name + "' already uses that connector";
   for (auto& a : o.areas) if (!c.area(a)) return "Unknown grow area";

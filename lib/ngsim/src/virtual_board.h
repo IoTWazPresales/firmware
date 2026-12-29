@@ -3,8 +3,9 @@
 // with the same bytes as the real parts, so the real drivers are exercised.
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
-#include "ng_hal.h"
+#include "ng_wireless.h"
 
 namespace ngsim {
 using namespace ng;
@@ -28,8 +29,6 @@ class VirtualBoard : public Hal {
   bool leak = false, tankEmpty = false, pumpBlocked = false, shortCircuit = false;
   std::map<std::string, std::string> files;
   std::vector<float> level = std::vector<float>(6, 0);
-  std::map<std::string, std::vector<float>> remote;
-  std::set<std::string> remoteDown;
   std::vector<std::string> notified;
   bool restarted = false, storageFull = false;
   bool plants = true;                     // false freezes the room, for exact tests
@@ -58,7 +57,18 @@ class VirtualBoard : public Hal {
   bool outputDimmable(uint8_t ch) override { return ch < 4; }
   void setOutput(uint8_t ch, float l) override { if (ch < 6) level[ch] = l; }
   bool outputCurrent(uint8_t ch, float& a) override;
-  bool setRemoteOutput(const std::string& node, uint8_t ch, float l, uint32_t) override;
+  void relaySend(const std::string& mac, const Bytes& f) override { if (!relayDown && (mac == RELAY_MAC || mac == MAC_ALL)) _toRelay.push_back(f); }
+  void httpCommand(const std::string& node, const std::string& url) override { http.push_back({node, url}); }
+
+  // --- a wireless relay board and a LoRaWAN soil sensor, speaking the real protocols ---
+  static constexpr const char* RELAY_MAC = "A0B1C2D3E4F5";
+  static constexpr const char* LORA_EUI = "A84041000181C0DE";
+  static constexpr const char* LORA_KEY = "2B7E151628AED2A6ABF7158809CF4F3C";
+  bool relayDown = false, loraOff = false;
+  std::unique_ptr<RelayNode> relayBoard;
+  std::vector<std::pair<std::string, std::string>> http;
+  void pressPairButton() { relayBoard->startPairing(now); }
+  void pump(Wireless& w);                 // delivers everything that is in the air
 
   bool readFile(const std::string& p, std::string& o) override { auto i = files.find(p); if (i == files.end()) return false; o = i->second; return true; }
   bool writeFile(const std::string& p, const std::string& d) override { if (storageFull) return false; files[p] = d; return true; }
@@ -74,6 +84,9 @@ class VirtualBoard : public Hal {
   std::map<uint16_t, Bytes> _reply;
   double _flow = 0; uint32_t _pulses = 0; uint32_t _seed = 12345;
   double noise(double a);
+  std::vector<Bytes> _toRelay, _fromRelay;
+  struct { bool joined = false; uint16_t nonce = 0; uint32_t addr = 0, up = 0; Bytes nwk, app; uint64_t next = 5000; } _lora;
+  void relayBoot();
 };
 constexpr uint64_t WATER_ROM = 0x3C01B5569A0AFF28ull;
 }  // namespace ngsim

@@ -127,6 +127,7 @@ struct Stage { std::string id, name; int days = 0; float lightHours = NAN, dli =
 struct Crop { std::string id, name, group, note; std::vector<Stage> stages; bool builtin = false; std::string json; };
 
 class History;
+class Wireless;
 
 class Controller {
  public:
@@ -159,6 +160,7 @@ class Controller {
   bool safeMode = false;
   bool scanning = false; std::string scanNote; uint32_t scanEpoch = 0;
   std::unique_ptr<History> history;
+  std::unique_ptr<Wireless> wireless;
 
   Area* area(const std::string& id);
   Sensor* sensor(const std::string& id);

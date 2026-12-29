@@ -2,6 +2,7 @@
 #include <algorithm>
 #include "ng_crypto.h"
 #include "ng_history.h"
+#include "ng_wireless.h"
 
 namespace ng {
 static Response reply(const JsonDocument& d, int code = 200) { Response r; r.code = code; serializeJson(d, r.body); return r; }
@@ -156,6 +157,11 @@ Response Api::route(const Request& q, const std::string& role, const std::string
     for (auto kind : {"areas", "sensors", "outputs", "rules"}) _c.dump(kind, out[kind].to<JsonArray>(), true);
     auto al = out["alerts"].to<JsonArray>();
     for (auto& a : _c.alerts) { auto o = al.add<JsonObject>(); o["key"] = a.key; o["text"] = a.text; o["severity"] = a.severity; o["area"] = a.area; o["since"] = a.sinceEpoch; o["acked"] = a.acked; }
+    _c.wireless->dump(out["nodes"].to<JsonArray>(), false);
+    _c.wireless->status(out["wireless"].to<JsonObject>());
+    auto bd = out["board"].to<JsonObject>();
+    bd["i2c"] = _c.hal.i2cChannels(); bd["modbus"] = _c.hal.modbusBuses(); bd["ports"] = _c.hal.sensorPorts();
+    auto cn = bd["connectors"].to<JsonArray>(); for (int i = 0; i < _c.hal.outputChannels(); i++) cn.add(_c.hal.outputLabel(i));
     if (systemInfo) systemInfo(out["system"].to<JsonObject>());
     return reply(out);
   }
@@ -229,6 +235,15 @@ Response Api::route(const Request& q, const std::string& role, const std::string
       o["ageS"] = (uint32_t)((_c.hal.ms() - f.seenMs) / 1000);
     }
     return reply(out);
+  }
+  if (k == "wireless" && post && id == "pair") { _c.wireless->pair(body["seconds"] | 120); return done(""); }
+  if (k == "wireless" && id == "nodes") {
+    if (post) { std::string n = sub, e = _c.wireless->saveNode(body, n); if (!e.empty()) return jsonError(400, e); out["id"] = n; return reply(out); }
+    if (del) return done(_c.wireless->removeNode(sub));
+  }
+  if (k == "wireless" && id == "devices") {
+    if (post) return done(_c.wireless->lora.add(str(body["devEui"]), str(body["joinEui"]), str(body["appKey"]), str(body["name"])));
+    if (del) return _c.wireless->lora.remove(sub) ? done("") : jsonError(404, "Not found");
   }
   if (k == "password" && post) {
     for (auto& u : _c.users) if (u.name == user) {

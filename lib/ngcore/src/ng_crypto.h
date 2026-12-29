@@ -19,6 +19,7 @@ bool sameSecret(const std::string& a, const std::string& b);              // con
 struct Aes128 {
   explicit Aes128(const uint8_t key[16]);
   void encrypt(uint8_t b[16]) const;
+  void decrypt(uint8_t b[16]) const;
   void cmac(const uint8_t* m, size_t n, uint8_t out[16]) const;
  private:
   uint8_t rk[176];

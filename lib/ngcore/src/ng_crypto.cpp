@@ -53,8 +53,8 @@ bool sameSecret(const std::string& a, const std::string& b) {
   return !d;
 }
 
-// --- AES-128, encryption direction only (all LoRaWAN needs) ---
-static uint8_t SB[256]; static bool sbReady = false;
+// --- AES-128 ---
+static uint8_t SB[256], IS[256]; static bool sbReady = false;
 static uint8_t xt(uint8_t x) { return x << 1 ^ (x >> 7) * 0x1b; }
 static void mkSbox() {
   uint8_t p = 1, q = 1;
@@ -64,7 +64,9 @@ static void mkSbox() {
     auto rl = [](uint8_t v, int n) { return uint8_t(v << n | v >> (8 - n)); };
     SB[p] = q ^ rl(q, 1) ^ rl(q, 2) ^ rl(q, 3) ^ rl(q, 4) ^ 0x63;
   } while (p != 1);
-  SB[0] = 0x63; sbReady = true;
+  SB[0] = 0x63;
+  for (int i = 0; i < 256; i++) IS[SB[i]] = i;
+  sbReady = true;
 }
 Aes128::Aes128(const uint8_t key[16]) {
   if (!sbReady) mkSbox();
@@ -86,6 +88,22 @@ void Aes128::encrypt(uint8_t b[16]) const {
       for (int k = 0; k < 4; k++) t[c + k] ^= x ^ xt(t[c + k] ^ (k == 3 ? f : t[c + k + 1]));
     }
     for (int i = 0; i < 16; i++) b[i] = t[i] ^ rk[r * 16 + i];
+  }
+}
+void Aes128::decrypt(uint8_t b[16]) const {
+  for (int i = 0; i < 16; i++) b[i] ^= rk[160 + i];
+  for (int r = 9; r >= 0; r--) {
+    uint8_t t[16];
+    for (int i = 0; i < 16; i++) t[(i + 4 * (i % 4)) % 16] = IS[b[i]];
+    for (int i = 0; i < 16; i++) t[i] ^= rk[r * 16 + i];
+    if (r) for (int c = 0; c < 16; c += 4) {
+      uint8_t a[4]; memcpy(a, t + c, 4);
+      for (int k = 0; k < 4; k++) {
+        auto m = [](uint8_t x, int f) { uint8_t o = 0; for (; f; f >>= 1, x = xt(x)) if (f & 1) o ^= x; return o; };
+        t[c + k] = m(a[k], 14) ^ m(a[(k + 1) % 4], 11) ^ m(a[(k + 2) % 4], 13) ^ m(a[(k + 3) % 4], 9);
+      }
+    }
+    memcpy(b, t, 16);
   }
 }
 void Aes128::cmac(const uint8_t* m, size_t n, uint8_t out[16]) const {

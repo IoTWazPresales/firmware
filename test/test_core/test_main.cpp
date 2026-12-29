@@ -5,6 +5,7 @@
 #include "ng_crypto.h"
 #include "ng_expr.h"
 #include "ng_history.h"
+#include "ng_wireless.h"
 #include "virtual_board.h"
 
 using namespace ng;
@@ -21,7 +22,7 @@ struct Rig {
   explicit Rig(bool plants = false) { b.plants = plants; b.clock = 1767247200; /* 2026-01-01 08:00 SAST */ boot(); }
   void boot() { c.reset(new Controller(b)); c->begin(); c->settings.autoSetup = false; api.reset(new Api(*c)); }
   void run(uint32_t s, uint32_t step = 1000) {
-    for (uint64_t end = b.now + s * 1000ull; b.now < end;) { b.advance(step); while (c->pollSensors()) {} c->tick(); }
+    for (uint64_t end = b.now + s * 1000ull; b.now < end;) { b.advance(step); while (c->pollSensors()) {} b.pump(*c->wireless); c->tick(); }
   }
   std::string put(const char* kind, const char* json, std::string id = "") {
     JsonDocument d; auto e = deserializeJson(d, json); TEST_ASSERT_FALSE_MESSAGE(e, json);
@@ -234,9 +235,60 @@ void test_shared_pump_follows_valves() {
   r.boot(); TEST_ASSERT_EQUAL(2, r.c->output("p")->follows.size());
 }
 void test_remote_relay_board() {
-  Rig r; r.ok("outputs", R"({"id":"r","name":"Far fan","type":"fan","node":"N1","ch":1})"); r.run(12); r.c->setMode("r", "on", 0, 1, "me"); r.run(3);
-  TEST_ASSERT_EQUAL_FLOAT(1, r.b.remote["N1"][1]); r.b.remoteDown.insert("N1"); r.run(20); TEST_ASSERT_TRUE(r.alerted("node_r"));
-  r.b.remoteDown.clear(); r.run(3); TEST_ASSERT_FALSE(r.alerted("node_r"));
+  Rig r; TEST_ASSERT_NOT_EQUAL(0, r.put("outputs", R"({"id":"r","name":"Far fan","type":"fan","node":"relay1","ch":1})").size());
+  r.b.pressPairButton(); r.run(5); TEST_ASSERT_EQUAL(0, r.c->wireless->nodes.size());   // not while pairing is closed
+  r.c->wireless->pair(60); r.run(5); TEST_ASSERT_EQUAL(1, r.c->wireless->nodes.size()); TEST_ASSERT_EQUAL(4, r.c->wireless->nodes[0].channels); TEST_ASSERT_EQUAL(0, r.c->wireless->pairingLeft());
+  r.ok("outputs", R"({"id":"r","name":"Far fan","type":"fan","node":"relay1","ch":1})"); r.run(12); r.c->setMode("r", "on", 0, 1, "me"); r.run(3);
+  TEST_ASSERT_EQUAL_FLOAT(1, r.b.relayBoard->levels()[1]); TEST_ASSERT_FALSE(r.alerted("node_r"));
+  r.b.relayDown = true; r.run(58); TEST_ASSERT_EQUAL_FLOAT(1, r.b.relayBoard->levels()[1]); r.run(40);
+  TEST_ASSERT_TRUE(r.alerted("node_r")); TEST_ASSERT_EQUAL_FLOAT(0, r.b.relayBoard->levels()[1]);   // contact lost: it switched itself off
+  r.b.relayDown = false; r.run(20); TEST_ASSERT_FALSE(r.alerted("node_r")); TEST_ASSERT_EQUAL_FLOAT(1, r.b.relayBoard->levels()[1]);
+  r.boot(); r.run(20); TEST_ASSERT_EQUAL(1, r.c->wireless->nodes.size()); TEST_ASSERT_FALSE(r.alerted("node_r")); TEST_ASSERT_EQUAL_FLOAT(0, r.b.relayBoard->levels()[1]);
+}
+void test_relay_protocol_rejects_replay() {
+  float lv = 0; std::vector<Bytes> sent; RelayNode n(1, 42, {[&](const Mac&, const Bytes& f) { sent.push_back(f); }, [&](int, float l) { lv = l; }, [](const std::string&, const Bytes&) {}});
+  n.gateway = "AA"; n.key = Bytes(16, 7);
+  auto cmd = [&](uint32_t nonce, uint8_t ctr, uint8_t l, Bytes key) { return relay::seal(relay::Command, {(uint8_t)nonce, 0, 0, 0, ctr, 0, 0, 0, 60, 0, 1, l}, key); };
+  auto on = cmd(42, 1, 255, n.key);
+  n.received("AA", cmd(42, 1, 255, Bytes(16, 8)), 1000); TEST_ASSERT_EQUAL_FLOAT(0, lv);   // wrong key
+  n.received("AA", cmd(41, 1, 255, n.key), 1000); TEST_ASSERT_EQUAL_FLOAT(0, lv);          // from before its restart
+  n.received("AA", on, 1000); TEST_ASSERT_EQUAL_FLOAT(1, lv); n.received("AA", cmd(42, 2, 0, n.key), 1100); TEST_ASSERT_EQUAL_FLOAT(0, lv);
+  n.received("AA", on, 1200); TEST_ASSERT_EQUAL_FLOAT(0, lv);                              // recorded and sent again
+  auto bad = cmd(42, 3, 255, n.key); bad[14] ^= 1; n.received("AA", bad, 1300); TEST_ASSERT_EQUAL_FLOAT(0, lv);
+}
+void test_wifi_relays() {
+  Rig r; JsonDocument d; std::string id; deserializeJson(d, R"({"name":"Plug","kind":"shelly2","host":"192.168.1.40"})");
+  TEST_ASSERT_EQUAL_STRING("", r.c->wireless->saveNode(d.as<JsonObjectConst>(), id).c_str());
+  r.ok("outputs", R"({"id":"r","name":"Heater plug","type":"heater","node":"relay1","ch":0})"); r.run(12); r.b.http.clear(); r.c->setMode("r", "on", 0, 1, "me"); r.run(2);
+  TEST_ASSERT_EQUAL_STRING("http://192.168.1.40/rpc/Switch.Set?id=0&on=true&toggle_after=60", r.b.http.at(0).second.c_str());
+  r.c->wireless->httpDone("relay1", true, ""); r.run(20); TEST_ASSERT_FALSE(r.alerted("node_r")); TEST_ASSERT_GREATER_THAN(1, r.b.http.size()); r.run(60); TEST_ASSERT_TRUE(r.alerted("node_r"));
+  deserializeJson(d, R"({"name":"X","kind":"shelly1","host":"a/b?c"})"); id = ""; TEST_ASSERT_NOT_EQUAL(0, r.c->wireless->saveNode(d.as<JsonObjectConst>(), id).size());
+}
+void test_lorawan() {
+  // Published examples: AES decryption, message signature and payload, join answer
+  uint8_t k[16], b[16] = {0x69,0xc4,0xe0,0xd8,0x6a,0x7b,0x04,0x30,0xd8,0xcd,0xb7,0x80,0x70,0xb4,0xc5,0x5a}; for (int i = 0; i < 16; i++) k[i] = i;
+  Aes128(k).decrypt(b); for (int i = 0; i < 16; i++) TEST_ASSERT_EQUAL_HEX8(i * 17, b[i]);
+  Bytes m, nwk, app; unhex("40F17DBE4900020001954378762B11FF0D", m); unhex("44024241ed4ce9a68c6a8bc055233fd3", nwk); unhex("ec925802ae430ca77fd3dd73cb2cc588", app);
+  uint8_t c[4]; lora::mic(nwk, false, 0x49BE7DF1, 2, m.data(), m.size() - 4, c); TEST_ASSERT_EQUAL_HEX8_ARRAY(&m[m.size() - 4], c, 4);
+  lora::crypt(app, false, 0x49BE7DF1, 2, &m[9], 4); TEST_ASSERT_EQUAL_MEMORY("test", &m[9], 4);
+
+  Rig r; auto& w = *r.c->wireless; w.loraRadio.ok = true;
+  r.run(60); TEST_ASSERT_EQUAL_STRING(VirtualBoard::LORA_EUI, w.lora.lastUnknown.c_str());
+  TEST_ASSERT_EQUAL_STRING("", w.lora.add("a8:40:41:00:01:81:c0:de", "", VirtualBoard::LORA_KEY, "Far bed").c_str());
+  r.ok("sensors", R"({"id":"far","driver":"dragino_lse01","conn":{"dev":"a84041000181c0de"}})");
+  r.run(60); TEST_ASSERT_TRUE(w.lora.devices[0].joined);
+  float v; TEST_ASSERT_TRUE(r.c->sensorValue("far.moisture", v)); TEST_ASSERT_FLOAT_WITHIN(1.5, r.b.room.soil[1], v);
+  uint32_t up = w.lora.devices[0].fcntUp; r.run(3600); TEST_ASSERT_GREATER_THAN(up + 4, w.lora.devices[0].fcntUp);
+  r.boot(); r.run(1300); TEST_ASSERT_TRUE(r.c->sensorValue("far.moisture", v));   // the session survives a restart
+
+  // Confirmed message: answered, repeated ones answered but not counted twice, old ones refused
+  LoraServer s(r.b); int got = 0; s.onData = [&](const LoraDevice&, const Bytes&, int, const LoraRx&) { got++; };
+  LoraDevice d; d.devEui = "X"; d.appKey = d.nwkSKey = d.appSKey = Bytes(16, 1); d.devAddr = 5; d.joined = true; s.devices.push_back(d);
+  auto msg = [&](uint32_t f, uint8_t type) { LoraRx x; x.data = {type, 5, 0, 0, 0, 0, (uint8_t)f, (uint8_t)(f >> 8), 2, 9}; uint8_t q[4]; lora::mic(d.nwkSKey, false, 5, f, x.data.data(), x.data.size(), q); x.data.insert(x.data.end(), q, q + 4); return x; };
+  LoraTx t; TEST_ASSERT_TRUE(s.received(msg(3, 0x80), t)); TEST_ASSERT_EQUAL(12, t.data.size()); TEST_ASSERT_EQUAL_HEX8(0x20, t.data[5]); TEST_ASSERT_EQUAL(1000000, t.tmst);
+  TEST_ASSERT_TRUE(s.received(msg(3, 0x80), t)); TEST_ASSERT_EQUAL(1, got); TEST_ASSERT_EQUAL(1, t.data[6]);
+  s.received(msg(2, 0x40), t); TEST_ASSERT_EQUAL(1, got); s.received(msg(60000 % 16000, 0x40), t); TEST_ASSERT_EQUAL(2, got);
+  auto x = msg(12001, 0x40); x.data[9] ^= 1; s.received(x, t); TEST_ASSERT_EQUAL(2, got);
 }
 
 // ------------------------------------------------------------ time and dosing
@@ -340,7 +392,7 @@ int main() {
   RUN_TEST(test_bad_drivers_are_refused); RUN_TEST(test_custom_driver_end_to_end); RUN_TEST(test_areas_are_separate); RUN_TEST(test_vpd); RUN_TEST(test_two_point_calibration);
   RUN_TEST(test_connection_conflicts); RUN_TEST(test_off_at_boot_and_settle); RUN_TEST(test_dead_sensor_switches_off); RUN_TEST(test_never_seen_sensor_keeps_off); RUN_TEST(test_hysteresis);
   RUN_TEST(test_longest_run_locks); RUN_TEST(test_overcurrent); RUN_TEST(test_leak_and_tank); RUN_TEST(test_heat_cutout); RUN_TEST(test_manual_expires); RUN_TEST(test_crash_loop_pauses_automation);
-  RUN_TEST(test_interlock_and_stagger); RUN_TEST(test_shared_pump_follows_valves); RUN_TEST(test_remote_relay_board); RUN_TEST(test_light_cycle); RUN_TEST(test_timed_watering); RUN_TEST(test_dosing);
+  RUN_TEST(test_interlock_and_stagger); RUN_TEST(test_shared_pump_follows_valves); RUN_TEST(test_remote_relay_board); RUN_TEST(test_relay_protocol_rejects_replay); RUN_TEST(test_wifi_relays); RUN_TEST(test_lorawan); RUN_TEST(test_light_cycle); RUN_TEST(test_timed_watering); RUN_TEST(test_dosing);
   RUN_TEST(test_crop_targets_and_stages); RUN_TEST(test_scan_and_auto_setup); RUN_TEST(test_wireless_discovery); RUN_TEST(test_backup_round_trip); RUN_TEST(test_history); RUN_TEST(test_api_access); RUN_TEST(test_two_simulated_weeks);
   return UNITY_END();
 }

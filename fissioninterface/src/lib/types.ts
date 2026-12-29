@@ -28,9 +28,10 @@ export interface DriverField { id: string; label?: string; quantity?: string; un
 export interface Driver { id: string; name: string; maker?: string; bus: string; addresses?: number[]; baud?: number; input?: string; format?: string; fport?: number; ble?: any; read?: any[]; init?: any[]; values: DriverField[]; builtin?: boolean }
 export interface Found { bus: string; conn: Conn; name: string; sure: boolean; rssi?: number; payload?: string; drivers: string[]; ageS: number }
 export interface Scan { running: boolean; note: string; finished: number; i2c: number; modbus: number; ports: number; found: Found[] }
+export interface Place { plug: string; pin: string }
 export interface State {
   time: number; local?: string; uptimeS: number; name: string; safeMode: boolean; areas: Area[]; sensors: Sensor[]; outputs: Output[]; rules: Rule[]; alerts: AlertItem[];
-  board: { i2c: number; modbus: number; ports: number; inputModes?: boolean; connectors: string[] };
+  board: { i2c: number; modbus: number; ports: number; inputModes?: boolean; connectors: string[]; portPlaces?: Place[]; i2cPlaces?: Place[]; modbusPlaces?: Place[]; outputPlaces?: Place[] };
   nodes: { id: string; name: string; kind: string; channels: number; host?: string; onUrl?: string; offUrl?: string; online: boolean; ageS?: number; rssi?: number; error?: string }[];
   wireless: { pairing: number; bluetooth: { available: boolean; note?: string }; lorawan: { available: boolean; note?: string; region: string; packets: number; unknown?: string; devices: { devEui: string; name: string; joined: boolean; last: number; rssi?: number; snr?: number }[] } };
   system?: Record<string, any>;

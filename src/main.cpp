@@ -49,7 +49,7 @@ static void button() {
   static uint32_t since; bool down = BOARD.button >= 0 && !digitalRead(BOARD.button);
   if (!down) { since = 0; return; }
   if (!since) since = millis();
-  if (millis() - since > 10000) { Serial.println("Accounts and Wi-Fi forgotten"); hal.removeFile("/cfg/users.json"); hal.removeFile("/cfg/wifi.json"); since = 0; hal.restart(); }
+  if (millis() - since > 10000) { Serial.println("Accounts and Wi-Fi forgotten"); hal.removeFile("/cfg/users.json"); hal.removeFile("/cfg/wifi.json"); hal.removeFile("/cfg/net.json"); since = 0; hal.restart(); }
 }
 
 static void say(const Response& r) {

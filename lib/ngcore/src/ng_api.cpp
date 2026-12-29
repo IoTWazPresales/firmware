@@ -163,6 +163,11 @@ Response Api::route(const Request& q, const std::string& role, const std::string
     auto bd = out["board"].to<JsonObject>();
     bd["i2c"] = _c.hal.i2cChannels(); bd["modbus"] = _c.hal.modbusBuses(); bd["ports"] = _c.hal.sensorPorts(); bd["inputModes"] = _c.hal.inputModes();
     auto cn = bd["connectors"].to<JsonArray>(); for (int i = 0; i < _c.hal.outputChannels(); i++) cn.add(_c.hal.outputLabel(i));
+    auto places = [&](const char* n, int count, auto get) { auto a = bd[n].to<JsonArray>(); for (int i = 0; i < count; i++) { auto p = get(i); auto o = a.add<JsonObject>(); o["plug"] = p.plug; o["pin"] = p.pin; } };
+    places("portPlaces", _c.hal.sensorPorts(), [&](int i) { return _c.hal.portPlace(i); });
+    places("i2cPlaces", _c.hal.i2cChannels(), [&](int i) { return _c.hal.i2cPlace(i); });
+    places("modbusPlaces", _c.hal.modbusBuses(), [&](int i) { return _c.hal.modbusPlace(i); });
+    places("outputPlaces", _c.hal.outputChannels(), [&](int i) { return _c.hal.outputPlace(i); });
     if (systemInfo) systemInfo(out["system"].to<JsonObject>());
     return reply(out);
   }

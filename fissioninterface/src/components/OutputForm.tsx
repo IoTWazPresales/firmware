@@ -1,15 +1,14 @@
-import React, { FC, useState } from 'react';
+import { FC, useState } from 'react';
 import { Accordion, AccordionDetails, AccordionSummary, Button, FormControlLabel, Switch, Typography } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { Output } from '../lib/types';
 import { del, post } from '../lib/api';
 import { useAction, useStore } from '../lib/store';
 import { OUTPUT_TYPES } from '../lib/suggest';
-import { Confirm, Empty, Grid, Num, Page, Pick, PickMany, Row, Sheet, Text } from '../components/ui';
-import { OutputCard } from '../components/OutputCard';
+import { Confirm, Num, Pick, PickMany, Row, Sheet, Text } from './ui';
 
-type Slot = { node: string; ch: number; label: string };
-const Form: FC<{ o?: Output; slots: Slot[]; onClose: () => void }> = ({ o, slots, onClose }) => {
+export type Slot = { node: string; ch: number; label: string };
+export const OutputForm: FC<{ o?: Output; slots: Slot[]; onClose: () => void }> = ({ o, slots, onClose }) => {
   const { state } = useStore();
   const { run, busy } = useAction();
   const [f, setF] = useState<Partial<Output>>(o ?? { name: '', type: 'pump', areas: state.areas.length === 1 ? [state.areas[0].id] : [], follows: [], notWith: [], enabled: true });
@@ -26,7 +25,7 @@ const Form: FC<{ o?: Output; slots: Slot[]; onClose: () => void }> = ({ o, slots
     if (await run(() => post(o ? 'outputs/' + o.id : 'outputs', body), 'Saved')) onClose();
   };
   const opts = [...(o ? [{ value: `${o.node}|${o.ch}`, label: o.connector }] : []), ...slots.map(s => ({ value: `${s.node}|${s.ch}`, label: s.label }))];
-  return <Sheet open title={o ? o.name : 'Add an output'} onClose={onClose} actions={<>{o && <Button color="error" sx={{ mr: 'auto' }} onClick={() => setAsk(true)}>Remove</Button>}<Button onClick={onClose}>Cancel</Button><Button variant="contained" disabled={busy || !f.name?.trim() || !slot} onClick={save}>Save</Button></>}>
+  return <Sheet open title={o ? o.name : 'Add a device'} onClose={onClose} actions={<>{o && <Button color="error" sx={{ mr: 'auto' }} onClick={() => setAsk(true)}>Remove</Button>}<Button onClick={onClose}>Cancel</Button><Button variant="contained" disabled={busy || !f.name?.trim() || !slot} onClick={save}>Save</Button></>}>
     <Text label="Name" value={f.name ?? ''} onChange={name => set({ name })} placeholder="Water pump" />
     <Pick label="What is connected" value={f.type ?? 'other'} onChange={type => set({ type })} options={OUTPUT_TYPES} help={o ? undefined : 'Sets careful safety limits for this kind of device.'} />
     <Pick label="Connector" value={slot} onChange={setSlot} options={opts} />
@@ -42,16 +41,3 @@ const Form: FC<{ o?: Output; slots: Slot[]; onClose: () => void }> = ({ o, slots
     <Confirm open={ask} title={`Remove ${o?.name}?`} text="The connector is switched off and becomes free." yes="Remove" onClose={() => setAsk(false)} onYes={async () => { if (await run(() => del('outputs/' + o!.id), 'Removed')) onClose(); }} />
   </Sheet>;
 };
-
-const Outputs: FC = () => {
-  const { state, role } = useStore();
-  const [edit, setEdit] = useState<Output | 'new' | null>(null);
-  const used = new Set(state.outputs.map(o => `${o.node}|${o.ch}`));
-  const slots: Slot[] = [...state.board.connectors.map((label, ch) => ({ node: '', ch, label })), ...state.nodes.flatMap(n => Array.from({ length: n.channels }, (_, ch) => ({ node: n.id, ch, label: `${n.name}, relay ${ch + 1}` })))].filter(s => !used.has(`${s.node}|${s.ch}`));
-  const button = role !== 'viewer' ? <Button variant="contained" disabled={!slots.length} onClick={() => setEdit('new')}>Add an output</Button> : undefined;
-  return <Page title="Outputs" action={state.outputs.length ? button : undefined} intro="Auto follows your automations. On and Off are manual and return to Auto after the time you choose.">
-    {state.outputs.length ? <Grid min={290}>{state.outputs.map(o => <OutputCard key={o.id} o={o} onEdit={() => setEdit(o)} />)}</Grid> : <Empty title="No outputs yet" text="Tell the controller what is plugged into its output connectors: a pump, a light, a fan." action={button} />}
-    {edit && <Form o={edit === 'new' ? undefined : edit} slots={slots} onClose={() => setEdit(null)} />}
-  </Page>;
-};
-export default Outputs;

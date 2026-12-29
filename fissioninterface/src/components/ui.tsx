@@ -1,17 +1,25 @@
 import React, { FC, ReactNode } from 'react';
-import { Alert, Box, Button, Card, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, FormHelperText, ListItemText, MenuItem, Stack, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
+import { Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, FormHelperText, ListItemText, MenuItem, Paper, Stack, TextField, Typography, useMediaQuery, useTheme } from '@mui/material';
 
-export const Page: FC<{ title: string; action?: ReactNode; children: ReactNode; intro?: string }> = ({ title, action, intro, children }) => (
-  <Box sx={{ maxWidth: 1200, mx: 'auto' }}>
-    <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} sx={{ mb: intro ? 0.5 : 2 }}>
-      <Typography component="h1" sx={{ fontSize: 24, fontWeight: 650 }} color="text.primary">{title}</Typography>{action}
-    </Stack>
-    {intro && <Typography color="text.secondary" sx={{ mb: 2, maxWidth: '65ch' }}>{intro}</Typography>}
-    {children}
-  </Box>
-);
+import { useLayoutTitle } from './layout';
+
+// The page name goes in the top bar, as on the other pages
+export const Page: FC<{ title: string; action?: ReactNode; children: ReactNode; intro?: string }> = ({ title, action, intro, children }) => {
+  useLayoutTitle(title);
+  return (
+    <Box sx={{ m: { xs: 0, sm: 2 } }}>
+      {(action || intro) && (
+        <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} sx={{ mb: 2 }}>
+          <Typography color="text.secondary" sx={{ maxWidth: '65ch' }}>{intro}</Typography>{action}
+        </Stack>
+      )}
+      {children}
+    </Box>
+  );
+};
+export const Head: FC<{ children: ReactNode }> = ({ children }) => <Typography variant="h6" component="h2" sx={{ fontWeight: 600, mt: 3, mb: 1 }}>{children}</Typography>;
 export const Panel: FC<{ children: ReactNode; sx?: any; onClick?: () => void }> = ({ children, sx, onClick }) => (
-  <Card onClick={onClick} sx={{ p: 2, borderRadius: 2, boxShadow: 'none', border: 1, borderColor: 'divider', backgroundImage: 'none', cursor: onClick ? 'pointer' : 'default', ...sx }}>{children}</Card>
+  <Paper onClick={onClick} sx={{ p: 2, borderRadius: 2, boxShadow: 2, cursor: onClick ? 'pointer' : 'default', ...sx }}>{children}</Paper>
 );
 export const Grid: FC<{ min?: number; children: ReactNode }> = ({ min = 300, children }) => (
   <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${min}px), 1fr))` }}>{children}</Box>
@@ -53,8 +61,8 @@ export const Choice: FC<{ title: string; text: string; onClick: () => void; sele
 export const Sheet: FC<{ open: boolean; title: string; onClose: () => void; children: ReactNode; actions?: ReactNode; wide?: boolean }> = ({ open, title, onClose, children, actions, wide }) => {
   const small = useMediaQuery(useTheme().breakpoints.down('sm'));
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth={wide ? 'md' : 'sm'} fullScreen={small} PaperProps={{ sx: { backgroundImage: 'none' } }}>
-      <DialogTitle sx={{ fontSize: 20 }}>{title}</DialogTitle>
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth={wide ? 'md' : 'sm'} fullScreen={small}>
+      <DialogTitle>{title}</DialogTitle>
       <DialogContent><Stack gap={2} sx={{ pt: 1 }}>{children}</Stack></DialogContent>
       <DialogActions sx={{ px: 3, pb: 2, flexWrap: 'wrap' }}>{actions}</DialogActions>
     </Dialog>

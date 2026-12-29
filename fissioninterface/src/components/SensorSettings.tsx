@@ -1,17 +1,15 @@
-import React, { FC, useState } from 'react';
-import { Box, Button, FormControlLabel, Stack, Switch, Typography } from '@mui/material';
-import { Driver, Sensor } from '../lib/types';
+import { FC, useState } from 'react';
+import { Button, FormControlLabel, Stack, Switch, Typography } from '@mui/material';
+import { Sensor } from '../lib/types';
 import { del, post } from '../lib/api';
 import { useAction, useStore } from '../lib/store';
-import { connText, duration, isSwitch, num, qValue, withUnit } from '../lib/format';
-import { Confirm, Dot, Empty, Grid, Note, Num, Page, Panel, Pick, Row, Sheet, Text } from '../components/ui';
-import { AddSensor } from '../components/AddSensor';
-import { DriverEditor } from '../components/DriverEditor';
+import { connText, isSwitch, num, withUnit } from '../lib/format';
+import { Confirm, Note, Num, Panel, Pick, Row, Sheet, Text } from './ui';
 
 export const sensorTone: Record<string, string> = { ok: 'good', unsteady: 'warn', lost: 'bad', error: 'bad', waiting: 'idle', disabled: 'idle' };
 export const STATUS: Record<string, string> = { ok: 'Working', unsteady: 'Misses some readings', lost: 'Stopped answering', error: 'Does not answer', waiting: 'Waiting for the first reading', disabled: 'Switched off' };
 
-const Settings: FC<{ s: Sensor; onClose: () => void }> = ({ s, onClose }) => {
+export const SensorSettings: FC<{ s: Sensor; onClose: () => void }> = ({ s, onClose }) => {
   const { state } = useStore();
   const { run, busy } = useAction();
   const [name, setName] = useState(s.name);
@@ -44,27 +42,3 @@ const Settings: FC<{ s: Sensor; onClose: () => void }> = ({ s, onClose }) => {
     <Confirm open={ask} title={`Remove ${s.name}?`} text="Its history stays on the controller. A sensor that is still plugged in may be found again by the next search." yes="Remove" onClose={() => setAsk(false)} onYes={async () => { if (await run(() => del('sensors/' + s.id), 'Removed')) onClose(); }} />
   </Sheet>;
 };
-
-const Sensors: FC = () => {
-  const { state, role, drivers } = useStore();
-  const [edit, setEdit] = useState<Sensor | null>(null);
-  const [add, setAdd] = useState(false);
-  const [driver, setDriver] = useState<Driver | 'new' | null>(null);
-  const button = role !== 'viewer' ? <Button variant="contained" onClick={() => setAdd(true)}>Add a sensor</Button> : undefined;
-  const own = drivers.filter(d => !d.builtin);
-  return <Page title="Sensors" action={state.sensors.length ? button : undefined}>
-    {state.sensors.length ? <Grid min={300}>{state.sensors.map(s => <Panel key={s.id}>
-      <Stack direction="row" justifyContent="space-between" gap={1} alignItems="flex-start"><Typography sx={{ fontWeight: 600 }} color="text.primary">{s.name}</Typography><Dot tone={sensorTone[s.status]} label={STATUS[s.status]} /></Stack>
-      <Typography variant="body2" color="text.secondary">{state.areas.find(a => a.id === s.area)?.name ?? 'No grow area'} · {connText(s.bus, s.conn)}</Typography>
-      <Box sx={{ my: 1.5 }}>{s.values.filter(v => v.value !== null || v.last !== undefined || v.problem).slice(0, 6).map(v => <Stack key={v.id} direction="row" justifyContent="space-between"><Typography variant="body2" color="text.secondary">{v.label}</Typography><Typography variant="body2" color={v.value === null ? 'text.disabled' : 'text.primary'} sx={{ fontVariantNumeric: 'tabular-nums' }}>{v.value !== null ? qValue(v.quantity, v.value) + ' ' + v.unit : v.problem ? 'Rejected' : 'was ' + qValue(v.quantity, v.last)}</Typography></Stack>)}
-        {s.status !== 'ok' && s.error && <Typography variant="body2" color="warning.main">{s.error}</Typography>}</Box>
-      <Stack direction="row" justifyContent="space-between" alignItems="center"><Typography variant="body2" color="text.secondary">{s.ageS !== undefined ? duration(s.ageS) + ' ago' : ''}{s.rssi ? `, signal ${s.rssi} dBm` : ''}</Typography>{role !== 'viewer' && <Button size="small" onClick={() => setEdit(s)}>Settings</Button>}</Stack>
-    </Panel>)}</Grid> : <Empty title="No sensors yet" text="Plug a sensor in and the controller looks for it. Wireless sensors and unknown types are added step by step." action={button} />}
-    {role !== 'viewer' && <Panel sx={{ mt: 3 }}><Typography sx={{ fontWeight: 600 }} color="text.primary">Sensor types</Typography><Typography variant="body2" color="text.secondary">{drivers.length} types are known{own.length ? `, ${own.length} added by you` : ''}. If yours is missing, describe it once and it works like the rest.</Typography>
-      <Stack direction="row" flexWrap="wrap" gap={1} sx={{ mt: 1 }}><Button variant="outlined" size="small" onClick={() => setDriver('new')}>Add a sensor type</Button>{own.map(d => <Button key={d.id} size="small" onClick={() => setDriver(d)}>{d.name}</Button>)}</Stack></Panel>}
-    {edit && <Settings s={edit} onClose={() => setEdit(null)} />}
-    {add && <AddSensor onClose={() => setAdd(false)} onNewType={d => { setAdd(false); setDriver(d ?? 'new'); }} />}
-    {driver && <DriverEditor start={driver === 'new' ? undefined : driver} onClose={() => setDriver(null)} />}
-  </Page>;
-};
-export default Sensors;

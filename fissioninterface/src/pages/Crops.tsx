@@ -5,7 +5,7 @@ import { Crop, Stage } from '../lib/types';
 import { del, post } from '../lib/api';
 import { useAction, useStore } from '../lib/store';
 import { qLabel, qUnit, rangeText, slug } from '../lib/format';
-import { Confirm, Grid, Note, Num, Page, Panel, Row, Sheet, Text } from '../components/ui';
+import { Confirm, Grid, Head, Note, Num, Page, Panel, Row, Sheet, Text } from '../components/ui';
 
 const KEYS = ['air_temp', 'air_temp_night', 'humidity', 'vpd', 'soil_moisture', 'co2', 'ec', 'ph'];
 const name = (q: string) => qLabel(q) + (q.endsWith('_night') ? ' at night' : '');
@@ -43,9 +43,9 @@ const Crops: FC = () => {
   const can = role !== 'viewer';
   const list = crops.filter(c => (c.name + c.group).toLowerCase().includes(find.toLowerCase()));
   const groups = Array.from(new Set(list.map(c => c.group)));
-  return <Page title="Crops" intro="Each template holds the climate, water and light targets for every stage. Choose one in the settings of a grow area." action={can ? <Button variant="contained" onClick={() => setEdit({ isNew: true, crop: { id: '', name: '', group: 'My templates', note: '', stages: [{ id: '', name: 'Seedling', days: 14, targets: {} }] } })}>New template</Button> : undefined}>
+  return <Page title="Crop Templates" intro="Each template holds the climate, water and light targets for every stage. Choose one in the settings of a grow area." action={can ? <Button variant="contained" onClick={() => setEdit({ isNew: true, crop: { id: '', name: '', group: 'My templates', note: '', stages: [{ id: '', name: 'Seedling', days: 14, targets: {} }] } })}>New template</Button> : undefined}>
     <Box sx={{ maxWidth: 320, mb: 1 }}><Text label="Search" value={find} onChange={setFind} /></Box>
-    {groups.map(g => <Box key={g}><Typography component="h2" sx={{ fontWeight: 650, fontSize: 18, mt: 2, mb: 1 }} color="text.primary">{g}</Typography><Grid min={250}>{list.filter(c => c.group === g).map(c => <Panel key={c.id} sx={{ p: 0 }}><Button fullWidth onClick={() => setShow(c)} sx={{ justifyContent: 'flex-start', textAlign: 'left', p: 2, display: 'block' }}><Typography component="span" sx={{ fontWeight: 600, display: 'block' }} color="text.primary">{c.name}</Typography><Typography component="span" variant="body2" color="text.secondary">{c.stages.map(s => s.name).join(', ')}</Typography></Button></Panel>)}</Grid></Box>)}
+    {groups.map(g => <Box key={g}><Head>{g}</Head><Grid min={250}>{list.filter(c => c.group === g).map(c => <Panel key={c.id} sx={{ p: 0 }}><Button fullWidth onClick={() => setShow(c)} sx={{ justifyContent: 'flex-start', textAlign: 'left', p: 2, display: 'block' }}><Typography component="span" sx={{ fontWeight: 600, display: 'block' }} color="text.primary">{c.name}</Typography><Typography component="span" variant="body2" color="text.secondary">{c.stages.map(s => s.name).join(', ')}</Typography></Button></Panel>)}</Grid></Box>)}
     {show && <Sheet open wide title={show.name} onClose={() => setShow(null)} actions={<>{can && <Button onClick={() => { const c = JSON.parse(JSON.stringify(show)); if (show.builtin) { c.id = ''; c.name += ' (mine)'; c.group = 'My templates'; delete c.builtin; } setEdit({ crop: c, isNew: !!show.builtin }); setShow(null); }}>{show.builtin ? 'Copy and change' : 'Change'}</Button>}<Button variant="contained" onClick={() => setShow(null)}>Close</Button></>}>
       {show.note && <Note>{show.note}</Note>}
       <Grid min={240}>{show.stages.map(s => <Panel key={s.id}><Typography sx={{ fontWeight: 600 }} color="text.primary">{s.name}</Typography><Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>{s.days ? `${s.days} days` : 'Until you move on'}{s.lightHours !== undefined ? `, ${s.lightHours} h light` : ''}{s.dli ? `, DLI ${s.dli}` : ''}</Typography>

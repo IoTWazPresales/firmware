@@ -41,7 +41,7 @@ const History: FC = () => {
       <Pick label="Show" value={pick || area?.id || 'loose'} onChange={setPick} options={[...state.areas.map(a => ({ value: a.id, label: a.name })), ...(loose.length ? [{ value: 'loose', label: 'Sensors without an area' }] : [])]} />
       <ToggleButtonGroup size="small" exclusive value={hours} onChange={(_, v) => v && setHours(v)} aria-label="Period">{[[6, '6 h'], [24, 'Day'], [168, 'Week'], [720, 'Month'], [2160, '3 months']].map(([v, l]) => <ToggleButton key={v} value={v}>{l}</ToggleButton>)}</ToggleButtonGroup>
     </Stack>
-    {!state.time ? <Empty title="The clock is not set" text="History starts as soon as the controller knows the time. It gets it from the internet, or set it on the System page." /> :
+    {!state.time ? <Empty title="The clock is not set" text="History starts as soon as the controller knows the time. It gets it from the internet, or set it on the Network Time page." /> :
       pick === 'loose' || !area ? <Grid min={340}>{loose.flatMap(s => s.values.map(v => <Series key={s.id + v.id} id={s.id + '.' + v.id} quantity={v.quantity} title={`${s.name}: ${v.label}`} hours={hours} table />))}</Grid> : <AreaCharts area={area} hours={hours} table />}
   </Page>;
 };

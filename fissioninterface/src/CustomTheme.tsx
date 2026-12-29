@@ -9,15 +9,15 @@ const lightTheme: ThemeOptions = {
   palette: {
     mode: "light",
     text: {
-      primary: "#1f2933",
-      secondary: grey[700],
+      primary: "#333",
+      secondary: grey[500],
     },
     background: {
       default: "#eeeeee",
     },
     primary: {
       light: "#5ecc97",
-      main: "#1f7a50",
+      main: "#2c9c69",
       dark: "#006f3e",
       contrastText: "#fff",
     },
@@ -31,13 +31,13 @@ const lightTheme: ThemeOptions = {
       main: indigo[500],
     },
     warning: {
-      main: orange[800],
+      main: orange[500],
     },
     error: {
-      main: red[700],
+      main: red[500],
     },
     success: {
-      main: green[700],
+      main: green[500],
     },
   },
 };
@@ -48,16 +48,16 @@ const darkTheme: ThemeOptions = {
     mode: "dark",
     text: {
       primary: "#fff",
-      secondary: grey[400],
+      secondary: grey[500],
     },
     background: {
       default: "#252525",
     },
     primary: {
       light: "#5ecc97",
-      main: "#4fc48b",
+      main: "#2c9c69",
       dark: "#006f3e",
-      contrastText: "#00170c",
+      contrastText: "#fff",
     },
     secondary: {
       light: "#60f293",
@@ -116,6 +116,10 @@ const dashboardTheme: ThemeOptions = {
     success: {
       main: green[400],
     },
+    sparklines: {
+      main: "#00D4FF", // Neon cyan for sparklines (matches primary)
+      highlight: "#00FFFF", // Brighter cyan for highlighted spots
+    },
   },
   typography: {
     fontFamily: "'Inter', 'Roboto', 'Helvetica', 'Arial', sans-serif",
@@ -137,6 +141,7 @@ const dashboardTheme: ThemeOptions = {
           backgroundColor: "#1e293b", // Match card background to theme
           boxShadow: "0 4px 20px rgba(0, 0, 0, 0.3)",
           borderRadius: "12px",
+          padding: "16px",
         },
       },
     },

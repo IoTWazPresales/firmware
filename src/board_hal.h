@@ -31,6 +31,10 @@ struct BoardHal : ng::Hal {
   size_t modbus(uint8_t bus, uint32_t baud, char parity, const uint8_t* tx, size_t n, uint8_t* rx, size_t max) override;
   bool inputModes() override { return BOARD.inputModes; }
   int sensorPorts() override { return BOARD.portCount; }
+  Place portPlace(uint8_t p) override { return {BOARD.port[p].plug, "GPIO " + std::to_string(BOARD.port[p].pin)}; }
+  Place i2cPlace(uint8_t c) override { return {BOARD.i2cPlug[c], BOARD.mux ? "TCA9548A channel " + std::to_string(c) : "GPIO " + std::to_string(BOARD.sda) + "/" + std::to_string(BOARD.scl)}; }
+  Place modbusPlace(uint8_t b) override { auto& r = BOARD.rs485[b]; return {r.plug, "GPIO " + std::to_string(r.tx) + "/" + std::to_string(r.rx) + "/" + std::to_string(r.de)}; }
+  Place outputPlace(uint8_t c) override { auto& o = BOARD.out[c]; return {o.plug, o.expander ? "TCA9539 P0" + std::to_string(o.pin) : "GPIO " + std::to_string(o.pin)}; }
   bool analogMv(uint8_t port, float& mv) override;
   bool digital(uint8_t port, bool& level) override;
   bool pulses(uint8_t port, uint32_t& total) override;

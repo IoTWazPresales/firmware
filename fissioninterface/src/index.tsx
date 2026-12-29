@@ -2,11 +2,15 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
 import App from './App';
+import { BrowserRouter, MemoryRouter } from 'react-router-dom';
 
-const root = ReactDOM.createRoot(document.getElementById('root')!);
-let n = 0;
-const mount = () => root.render(<React.StrictMode><App key={n++} /></React.StrictMode>);
-declare global { interface Window { neurogrowMount?: () => void; neurogrowRemount?: () => void } }
-// The simulator starts the app itself, once its pretend board is running
-if (document.getElementById('sim-wait')) window.neurogrowMount = window.neurogrowRemount = mount;
-else mount();
+// Inside the board simulator the page has no address bar of its own
+const Router = window.neurogrowTransport ? MemoryRouter : BrowserRouter;
+
+ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
+  <Router>
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>
+  </Router>
+);

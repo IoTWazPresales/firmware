@@ -55,6 +55,7 @@ struct Hal {
   // --- misc ---
   virtual void notify(const std::string& url, const std::string& json) {}        // must not block
   virtual void restart() {}
+  virtual std::string fault() { return ""; }   // what is wrong with the board itself, in words for the user
   virtual void log(const char* msg) {}
 };
 

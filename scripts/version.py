@@ -1,0 +1,16 @@
+Import("env")
+import os, subprocess
+v = os.environ.get("FW_VERSION", "")
+if not v:
+    try: v = "2.0.0-" + subprocess.check_output(["git", "rev-parse", "--short=7", "HEAD"], text=True, stderr=subprocess.DEVNULL).strip()
+    except Exception: v = "2.0.0"
+env.Append(CPPDEFINES=[("FW_VERSION", env.StringifyMacro(v))])
+
+# One file for a new board: bootloader, partitions and program together, to be written at address 0
+def merge(source, target, env):
+    out = env.subst("$BUILD_DIR/factory.bin")
+    parts = [x for a, b in env.get("FLASH_EXTRA_IMAGES", []) for x in (env.subst(str(a)), env.subst(str(b)))]
+    flash = env.BoardConfig().get("upload.flash_size", "16MB")
+    subprocess.check_call([env.subst("$PYTHONEXE"), os.path.join(env.PioPlatform().get_package_dir("tool-esptoolpy"), "esptool.py"), "--chip", env.BoardConfig().get("build.mcu"), "merge_bin", "-o", out, "--flash_mode", "dio", "--flash_size", flash, *parts, "0x10000", env.subst("$BUILD_DIR/firmware.bin")])
+factory = env.Command("$BUILD_DIR/factory.bin", "$BUILD_DIR/firmware.bin", env.VerboseAction(merge, "Making $TARGET"))
+env.Default(factory)

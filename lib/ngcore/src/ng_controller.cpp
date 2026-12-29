@@ -706,6 +706,8 @@ void Controller::tick() {
     if (measure(a, "par", par) && a.dliMs) a.dli += par * std::min<uint64_t>(now - a.dliMs, 10000) / 1000.0f / 1e6f;
     a.dliMs = now;
   }
+  std::string fault = hal.fault();
+  alert("board", !fault.empty(), "critical", fault);
   alert("storage", _storageBad, "critical", "Settings and history cannot be saved. The storage may be full or damaged.");
   watch();
   evalRules();

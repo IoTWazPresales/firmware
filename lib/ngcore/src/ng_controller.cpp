@@ -377,6 +377,11 @@ bool Controller::evalRule(Rule& r, uint64_t now) {
     float dli;
     if (on && std::isfinite(r.dliStop) && a && measure(*a, "dli", dli) && dli >= r.dliStop) { r.status = fmt("Daily light reached (%.1f mol)", dli); return false; }
     r.status = on ? fmt("Lights on, %.1f h left", hours >= 24 ? 24 : hours - into / 60.0) : "Night";
+    if (on && r.fadeM && hours < 24) {   // sunrise and sunset
+      float at = into * 60 + lt.tm_sec, end = hours * 3600 - at, len = std::min(r.fadeM * 60.0f, hours * 1800);
+      r.give = r.level * std::clamp((std::min(at, end) + 1) / len, 0.02f, 1.0f);
+      if (at < len) r.status = "Sunrise"; else if (end < len) r.status = "Sunset";
+    }
     return on;
   }
   if (r.type == "interval") {
@@ -455,6 +460,7 @@ void Controller::evalRules() {
   uint64_t now = hal.ms();
   for (auto& r : rules) {
     if (!r.enabled) { r.active = false; r.status = "Switched off"; if (r.phase == 1) r.phase = 2, r.phaseUntil = now + r.everyS * 1000ull; continue; }
+    r.give = r.level;
     r.active = evalRule(r, now);
     bool lost = r.lostSince && now - r.lostSince > 60000;
     alert("rule_" + r.id, lost, "warning", "'" + r.name + "' has no reading to work with. " + r.status + ".", r.area);
@@ -472,11 +478,49 @@ void Controller::drive(Output& o, bool on, float level, const std::string& why) 
     event("system", o.name + (on ? " on: " : " off: ") + why);
   }
   o.reason = why; o.level = level;
+  driveLamps(o);
+  if (!o.lamps.empty()) {
+    if (o.node.empty() && std::any_of(o.lamps.begin(), o.lamps.end(), [&](const Lamp& l) { return l.ch == o.ch; })) return;   // no separate switch
+    level = level > 0 ? 1 : 0;                           // the switch of a dimmed light is on or off
+  }
   bool refresh = !o.sent || o.sentLevel != level || now - o.lastSend >= (o.node.empty() ? 5000u : 15000u);
   if (!refresh) return;
   o.lastSend = now;
   if (o.node.empty()) { hal.setOutput(o.ch, level); o.sent = true; o.sentLevel = level; }
   else { o.reachable = wireless->setOutput(o.node, o.ch, level, REMOTE_TTL_S); o.sent = o.reachable; o.sentLevel = level; }
+}
+
+// Mixes are starting points for full spectrum and red/blue fixtures: compact and gentle for seedlings, more blue for
+// leaves, more red and far red for flowers and fruit. Every light can have its own mix instead.
+const char* const kColours[] = {"white", "warm", "cool", "red", "blue", "green", "farred", "uv"};
+const size_t kColourCount = sizeof(kColours) / sizeof(*kColours);
+const Mix* builtinMix(const std::string& n) {
+  static const std::map<std::string, Mix> all = {
+    {"seedling", {{"white", 0.5f}, {"warm", 0.3f}, {"cool", 0.5f}, {"red", 0.3f}, {"blue", 0.5f}, {"green", 0.3f}, {"farred", 0}, {"uv", 0}}},
+    {"veg", {{"white", 1}, {"warm", 0.6f}, {"cool", 1}, {"red", 0.6f}, {"blue", 1}, {"green", 0.5f}, {"farred", 0.1f}, {"uv", 0}}},
+    {"flower", {{"white", 1}, {"warm", 1}, {"cool", 0.6f}, {"red", 1}, {"blue", 0.5f}, {"green", 0.4f}, {"farred", 0.4f}, {"uv", 0.2f}}},
+    {"full", {{"white", 1}, {"warm", 1}, {"cool", 1}, {"red", 1}, {"blue", 1}, {"green", 1}, {"farred", 1}, {"uv", 1}}}};
+  auto it = all.find(n); return it == all.end() ? nullptr : &it->second;
+}
+std::string Controller::mixFor(const Output& o) {
+  if (o.mix != "stage") return o.mix;
+  for (auto& id : o.areas) if (Area* a = area(id)) if (auto s = stage(*a)) {
+    auto has = [&](const char* w) { return s->id.compare(0, strlen(w), w) == 0; };
+    return has("seedling") || has("dark") ? "seedling" : has("flower") || has("fruit") || has("ripen") || has("fill") ? "flower" : "veg";
+  }
+  return "veg";
+}
+void Controller::driveLamps(Output& o) {
+  if (o.lamps.empty()) return;
+  uint64_t now = hal.ms(); o.mixNow = mixFor(o); const Mix* m = o.mix == "own" ? &o.own : builtinMix(o.mixNow);
+  bool refresh = now - o.lampsSent >= 5000;
+  for (auto& l : o.lamps) {
+    float part = 1; if (m) { auto it = m->find(l.colour); part = it == m->end() ? 0 : it->second; }
+    l.now = o.on ? std::clamp(o.level * part * l.most, 0.0f, 1.0f) : 0;
+    if (l.sent == l.now && !refresh) continue;
+    hal.setOutput(l.ch, l.now); l.sent = l.now;
+  }
+  if (refresh) o.lampsSent = now;
 }
 
 void Controller::applyOutputs() {
@@ -501,7 +545,7 @@ void Controller::applyOutputs() {
       for (auto& r : rules) {
         if (r.output != o.id || !r.enabled || !r.active) continue;
         if (r.block) { if (blocked.empty()) blocked = "Held off by '" + r.name + "'"; }
-        else { if (!w.on) w.why = r.name; w.on = true; lvl = std::max(lvl, r.level); }
+        else { if (!w.on) w.why = r.name; w.on = true; lvl = std::max(lvl, r.give); }
       }
       if (w.on) w.level = lvl;
       for (auto& f : o.follows) for (size_t k = 0; k < outputs.size(); k++) if (outputs[k].id == f && outputs[k].on && want[k].on) { w.on = true; w.level = 1; w.why = "Supplies " + outputs[k].name; }
@@ -523,6 +567,16 @@ void Controller::applyOutputs() {
         if ((o.type == "pump" || o.type == "doser") && measure(*a, "tank_empty", v) && v > 0) cut("Tank is empty");
         if ((o.type == "light" || o.type == "heater") && std::isfinite(a->cutoutTemp) && measure(*a, "air_temp", v) && v >= a->cutoutTemp) cut(a->name + " is too hot");
       }
+      if (w.on && o.heatDim && !o.lamps.empty()) {   // dim in time, so the light need not go out
+        float want = 1; std::string hot;
+        for (auto& aid : o.areas) if (Area* a = area(aid)) {
+          float v; Range g; if (!measure(*a, "air_temp", v)) continue;
+          float from = std::isfinite(a->cutoutTemp) ? a->cutoutTemp - 5 : INFINITY; if (target(*a, "air_temp", g) && std::isfinite(g.hi)) from = std::min(from, g.hi + 1);
+          float k = std::clamp(1 - (v - from) / 4 * 0.7f, 0.3f, 1.0f); if (k < want) { want = k; hot = a->name; }
+        }
+        o.cool += std::clamp(want - o.cool, -0.02f, 0.005f);   // down within a minute, back up slowly
+        w.level *= o.cool; if (o.cool < 0.995f) w.why += fmt(", dimmed to %.0f %%", o.cool * 100) + (hot.empty() ? "" : " because " + hot + " is hot");
+      } else o.cool = 1;
       if (w.on && o.dailyMaxS && o.onTodayS >= o.dailyMaxS) cut("Daily run time used up");
       for (auto& n : o.notWith) if (Output* x = output(n)) if (w.on && x->on) cut("Waits for " + x->name);
       for (auto& x : outputs) if (w.on && x.on && std::count(x.notWith.begin(), x.notWith.end(), o.id)) cut("Waits for " + x.name);
@@ -535,9 +589,12 @@ void Controller::applyOutputs() {
       // Load current
       float amps;
       o.amps = o.node.empty() && hal.outputCurrent(o.ch, amps) ? amps : NAN;
-      if (o.on && std::isfinite(o.amps) && now - o.since > (o.amps > OUTPUT_MAX_AMPS * 1.5f ? 800 : 2000)) {   // motors draw more while they start
+      float worst = o.amps;                              // every channel has its own fuse
+      for (auto& l : o.lamps) if ((l.ch != o.ch || !o.node.empty()) && hal.outputCurrent(l.ch, amps)) { worst = std::isfinite(worst) ? std::max(worst, amps) : amps; o.amps = std::isfinite(o.amps) ? o.amps + amps : amps; }
+      if (o.on && std::isfinite(o.amps) && now - o.since > (worst > OUTPUT_MAX_AMPS * 1.5f ? 800 : 2000)) {   // motors draw more while they start
         float most = std::isfinite(o.maxAmps) ? std::min(o.maxAmps, OUTPUT_MAX_AMPS) : OUTPUT_MAX_AMPS;   // without a limit of its own: stop before the fuse blows
-        if (o.amps > most) { if (++o.overCount >= 2 || o.amps > most * 1.5f) o.trip = fmt("Drew %.2f A, the limit is %.2f A", o.amps, most); }
+        float drew = o.amps > (std::isfinite(o.maxAmps) ? o.maxAmps : INFINITY) ? o.amps : worst;   // a limit of its own is for the whole light
+        if (drew > most) { if (++o.overCount >= 2 || drew > most * 1.5f) o.trip = fmt("Drew %.2f A, the limit is %.2f A", drew, most); }
         else o.overCount = 0;
       }
       alert("load_" + o.id, o.on && now - o.since > 10000 && std::isfinite(o.amps) && std::isfinite(o.minAmps) && o.amps < o.minAmps * std::max(o.level, 0.2f), "warning", "'" + o.name + "' is on but draws almost no current. Check the device and its plug.");

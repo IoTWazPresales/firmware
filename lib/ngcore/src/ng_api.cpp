@@ -163,7 +163,7 @@ Response Api::route(const Request& q, const std::string& role, const std::string
     auto bd = out["board"].to<JsonObject>();
     bd["i2c"] = _c.hal.i2cChannels(); bd["modbus"] = _c.hal.modbusBuses(); bd["ports"] = _c.hal.sensorPorts(); bd["inputModes"] = _c.hal.inputModes();
     auto cn = bd["connectors"].to<JsonArray>(); for (int i = 0; i < _c.hal.outputChannels(); i++) cn.add(_c.hal.outputLabel(i));
-    auto places = [&](const char* n, int count, auto get) { auto a = bd[n].to<JsonArray>(); for (int i = 0; i < count; i++) { auto p = get(i); auto o = a.add<JsonObject>(); o["plug"] = p.plug; o["pin"] = p.pin; } };
+    auto places = [&](const char* n, int count, auto get) { auto a = bd[n].to<JsonArray>(); for (int i = 0; i < count; i++) { auto p = get(i); auto o = a.add<JsonObject>(); o["plug"] = p.plug; o["pin"] = p.pin; if (n[0] == 'o') { o["label"] = _c.hal.outputLabel(i); o["dims"] = _c.hal.outputDimmable(i); o["signal"] = _c.hal.outputIsSignal(i); o["present"] = _c.hal.outputPresent(i); } } };
     places("portPlaces", _c.hal.sensorPorts(), [&](int i) { return _c.hal.portPlace(i); });
     places("i2cPlaces", _c.hal.i2cChannels(), [&](int i) { return _c.hal.i2cPlace(i); });
     places("modbusPlaces", _c.hal.modbusBuses(), [&](int i) { return _c.hal.modbusPlace(i); });

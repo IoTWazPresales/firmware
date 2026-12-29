@@ -51,6 +51,9 @@ struct Sensor {
 enum class Mode { Auto, On, Off };
 
 static constexpr float OUTPUT_MAX_AMPS = 5;   // the outputs on the board have a 5 A fuse
+// One dimmable channel of a light: a colour on a PWM output or on a 0-10 V output of this board
+struct Lamp { std::string colour = "white"; uint8_t ch = 0; float most = 1; float now = 0, sent = -1; };
+using Mix = std::map<std::string, float>;                      // colour -> 0..1
 struct Output {
   std::string id, name, type = "other";  // pump valve light fan heater cooler humidifier dehumidifier doser other
   std::string node;              // empty = on this board, else a relay board id
@@ -63,7 +66,13 @@ struct Output {
   std::vector<std::string> notWith;   // never on together with these
   float maxAmps = NAN, minAmps = NAN;
   bool enabled = true;
+  // lights with dimmable channels
+  std::vector<Lamp> lamps;
+  std::string mix = "stage";     // stage (follows the crop) | seedling | veg | flower | full | own
+  Mix own;
+  bool heatDim = true;           // dim before the area gets so hot that the light is cut
   // runtime
+  float cool = 1; std::string mixNow; uint64_t lampsSent = 0;
   Mode mode = Mode::Auto; float manualLevel = 1; uint64_t manualUntil = 0; std::string manualBy;
   bool on = false; float level = 0; uint64_t since = 0; bool everOn = false;
   std::string reason = "Starting up";
@@ -92,12 +101,14 @@ struct Rule {
   uint32_t maxPerDay = 0;
   // light and times
   int start = 360; float hours = 18; float dliStop = NAN;
+  uint32_t fadeM = 0;              // light: sunrise and sunset, minutes each
   std::vector<int> times;          // minutes after midnight
   uint8_t days = 0x7F;             // bit 0 = Sunday
   int winFrom = -1, winTo = -1;    // optional time window for every type
   std::string when;                // "", "day" or "night" (are the area's lights on?)
   std::vector<Cond> conds;
   // runtime
+  float give = 1;                  // the level it asks for at this moment
   bool active = false; std::string status;
   uint64_t phaseUntil = 0; int phase = 0;  // dose: 0 idle, 1 dosing, 2 waiting
   uint64_t lostSince = 0;
@@ -129,6 +140,10 @@ struct Crop { std::string id, name, group, note; std::vector<Stage> stages; bool
 
 class History;
 class Wireless;
+
+const Mix* builtinMix(const std::string& name);
+extern const char* const kColours[];
+extern const size_t kColourCount;
 
 class Controller {
  public:
@@ -180,6 +195,7 @@ class Controller {
   // Each returns an error text, empty on success
   std::string upsert(const std::string& kind, JsonObjectConst j, std::string& id);
   std::string remove(const std::string& kind, const std::string& id);
+  std::string mixFor(const Output& o);          // the mix in use, with "stage" worked out
   std::string setMode(const std::string& outputId, const std::string& mode, int seconds, float level, const std::string& by);
   std::string resetTrip(const std::string& outputId, const std::string& by);
   std::string setStage(const std::string& areaId, const std::string& crop, const std::string& stage, int daysIn);
@@ -202,6 +218,7 @@ class Controller {
   bool evalRule(Rule&, uint64_t now);
   void applyOutputs();
   void drive(Output&, bool on, float level, const std::string& why);
+  void driveLamps(Output&);
   void watch();                 // alerts from sensors, areas, clock
   void newDay(const struct tm&);
   void storeReading(Sensor&, ReadResult&);

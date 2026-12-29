@@ -9,7 +9,7 @@ struct BoardPins {
   int i2cPorts; const char* i2cPlug[4];
   struct { int tx, rx, de; const char* plug; } rs485[2]; int rs485Count;
   struct { int pin; bool analog, pull; const char* plug; } port[8]; int portCount;   // pull: has an internal pull-up, can drive the line
-  struct { int pin; bool expander, activeLow, pwm; const char* label; const char* plug; } out[8]; int outCount;
+  struct { int pin; bool expander, activeLow, pwm; const char* label; const char* plug; bool dac; } out[10]; int outCount;   // dac: a 0-10 V dimming output, board v20 only
   bool expander, currentSense, rtc;
   bool inputModes;                  // sensor ports have a jumper for 0-10 V and 4-20 mA
   int leds, ledCount;
@@ -24,7 +24,8 @@ static constexpr BoardPins BOARD = {
   {{39, 40, 41, "X2"}, {42, 21, 47, "X1"}}, 2,
   {{1, true, true, "X5"}, {2, true, true, "X6"}, {4, true, true, "X7"}, {5, true, true, "X8"}, {6, true, true, "X9"}}, 5,
   {{15, false, false, true, "Output 1", "X20"}, {16, false, false, true, "Output 2", "X21"}, {17, false, false, true, "Output 3", "X22"}, {18, false, false, true, "Output 4", "X23"},
-   {0, true, false, false, "Relay 1", "X24"}, {1, true, false, false, "Relay 2", "X25"}}, 6,
+   {0, true, false, false, "Relay 1", "X24"}, {1, true, false, false, "Relay 2", "X25"},
+   {0, false, false, false, "Dimmer 1", "X26 pin 1", true}, {1, false, false, false, "Dimmer 2", "X26 pin 2", true}, {2, false, false, false, "Dimmer 3", "X27 pin 1", true}, {3, false, false, false, "Dimmer 4", "X27 pin 2", true}}, 10,
   true, true, true, true, 7, 12, {10, 11, 12, 13, 14, 6}, 0, 48};
 // TCA9539 (0x74, cleared with every processor reset) port 0: P0 relay 1, P1 relay 2, P2 gateway LED, P3 status LED, P4 clock interrupt (in), P5 mux reset (low), P6 gateway power
 #elif defined(BOARD_FIREBEETLE2)

@@ -10,6 +10,7 @@ const I2C = [{ x: 'X10', ch: 0 }, { x: 'X11', ch: 1 }, { x: 'X12', ch: 2 }, { x:
 const RS485 = [{ x: 'X2', tx: 39, term: 'JP1', led: 1 }, { x: 'X1', tx: 42, term: 'JP2', led: 0 }];
 const OUTS = [{ x: 'X20', pin: 15, supply: 'JP3', fuse: 'F2', led: 'LED3' }, { x: 'X21', pin: 16, supply: 'JP4', fuse: 'F3', led: 'LED4' }, { x: 'X22', pin: 17, supply: 'JP5', fuse: 'F4', led: 'LED5' }, { x: 'X23', pin: 18, supply: 'JP6', fuse: 'F5', led: 'LED6' }];
 const RELAYS = [{ x: 'X24', bit: 0, supply: 'JP7', fuse: 'F6', led: 'LED7' }, { x: 'X25', bit: 1, supply: 'JP8', fuse: 'F7', led: 'LED8' }];
+const DIMS = [{ x: 'X26', dims: [0, 1] }, { x: 'X27', dims: [2, 3] }];   // 0-10 V dimming outputs, new on v20
 const PIN_USE = { 0: 'BOOT button', 1: 'X5 signal', 2: 'X6 signal', 3: 'Relay chip interrupt', 4: 'X7 signal', 5: 'X8 signal', 6: 'X9 signal', 7: 'Status lights', 8: 'I2C data', 9: 'I2C clock', 10: 'Gateway card select', 11: 'Gateway card data out', 12: 'Gateway card clock', 13: 'Gateway card data in', 14: 'Gateway card reset', 15: 'Output 1 (X20)', 16: 'Output 2 (X21)', 17: 'Output 3 (X22)', 18: 'Output 4 (X23)', 21: 'X1 receive', 39: 'X2 send', 40: 'X2 receive', 41: 'X2 direction', 42: 'X1 send', 47: 'X1 direction', 48: 'I2C switch reset' };
 
 // What can be plugged in. v: [name, unit, lowest, highest, start]. Supply: volts it needs, and volts that destroy it.
@@ -42,9 +43,10 @@ const THINGS = {
     led: { name: 'LED grow light strip', volts: 24, amps: 3.2, dims: true }, fan: { name: 'Fan', volts: 12, amps: 0.9, dims: true }, pump: { name: 'Water pump', volts: 12, amps: 1.4 },
     valve: { name: 'Solenoid valve', volts: 24, amps: 0.35 }, doser: { name: 'Dosing pump', volts: 12, amps: 0.4 }, lamp: { name: 'Test lamp', volts: 24, amps: 0.2, dims: true },
   },
+  dim: { lamp: { name: 'Lamp driver with a 0-10 V dimming input' } },
 };
 const RAILS = { '24V': 24, '12V': 12, '5V': 5, '3.3V': 3.3 };
-const FAULTS = { port: { ok: 'Works', cut: 'Cable cut', short: 'Supply shorted to ground' }, i2c: { ok: 'Works', cut: 'Cable cut', hang: 'Holds the data line down' }, rs485: { ok: 'Works', cut: 'Cable cut', swap: 'A and B swapped' }, load: { ok: 'Works', cut: 'Cable cut', stuck: 'Blocked or running dry', short: 'Short circuit' } };
+const FAULTS = { port: { ok: 'Works', cut: 'Cable cut', short: 'Supply shorted to ground' }, i2c: { ok: 'Works', cut: 'Cable cut', hang: 'Holds the data line down' }, rs485: { ok: 'Works', cut: 'Cable cut', swap: 'A and B swapped' }, dim: { ok: 'Works', cut: 'Dimming wire cut' }, load: { ok: 'Works', cut: 'Cable cut', stuck: 'Blocked or running dry', short: 'Short circuit' } };
 
 const crcS = (a, b) => { let c = 0xFF; for (const x of [a, b]) { c ^= x; for (let i = 0; i < 8; i++) c = c & 128 ? (c << 1 ^ 0x31) & 255 : c << 1 & 255; } return c; };
 const word = v => { v = Math.max(0, Math.min(65535, Math.round(v))); return [v >> 8, v & 255, crcS(v >> 8, v & 255)]; };
@@ -85,9 +87,9 @@ class Board {
     this.usb = false; this.v24 = false; this.battery = true; this.card = true; this.held = {};
     this.jumpers = {}; for (const p of PORTS) { this.jumpers[p.mode] = 'direct'; this.jumpers[p.power] = 'none'; this.jumpers[p.pull] = false; } for (const o of [...OUTS, ...RELAYS]) this.jumpers[o.supply] = 'none'; this.jumpers.JP1 = this.jumpers.JP2 = true;
     this.fuses = {}; for (const f of ['F1', ...OUTS.map(o => o.fuse), ...RELAYS.map(o => o.fuse), ...PORTS.map(o => o.fuse)]) this.fuses[f] = { ok: true, hot: 0 };
-    this.plugs = {}; for (const c of [...PORTS, ...I2C, ...RS485, ...OUTS, ...RELAYS]) this.plugs[c.x] = [];
+    this.plugs = {}; for (const c of [...PORTS, ...I2C, ...RS485, ...OUTS, ...RELAYS, ...DIMS]) this.plugs[c.x] = [];
     this.filterNf = options.filterNf === undefined ? 0.33 : options.filterNf;
-    this.leds = new Array(12).fill(0); this.events = []; this.bus = []; this.uart = ''; this.flash = new Map(); this.rtc = { ok: false, at: 0, base: 0 };
+    this.dac = [0, 0, 0, 0]; this.leds = new Array(12).fill(0); this.events = []; this.bus = []; this.uart = ''; this.flash = new Map(); this.rtc = { ok: false, at: 0, base: 0 };
     this.wifi = { on: true, internet: true, ssid: 'HomeWiFi', pass: 'growgrow', channel: 6 }; this.phone = 'home'; this.net = { ap: false, up: false, ssid: '', ip: '192.168.4.1', staIp: '', ch: 1 };
     this.relayBoard = { power: false, flash: new Map(), pins: {}, button: false, ch: 1, mac: '24DC C3A1 B2C4'.replace(/ /g, ''), mute: false, log: '' };
     this.shelly = { on: false, relay: false, offAt: 0, ip: '192.168.1.60' }; this.ble = { on: false, temperature: 23.4, humidity: 55 };
@@ -104,7 +106,7 @@ class Board {
   plugUsb(on) { this.usb = on; this.say(on ? 'USB cable plugged in: 5 V and 3.3 V are on' : 'USB cable out'); this.powerChanged(); }
   plug24(on) { this.v24 = on; this.say(on ? '24 V supply on: 24 V, 12 V, 5 V and 3.3 V are on' : '24 V supply off'); this.powerChanged(); }
   powerChanged() {
-    if (this.v5 && !this.powered) { this.powered = true; this.expanderReset(); this.ads = { ptr: 0, reg: [0, 0x8583, 0x8000, 0x7FFF] }; this.leds.fill(0); if (!this.battery) this.rtc.ok = false; this.boot(1); }
+    if (this.v5 && !this.powered) { this.powered = true; this.expanderReset(); this.ads = { ptr: 0, reg: [0, 0x8583, 0x8000, 0x7FFF] }; this.leds.fill(0); this.dac = [0, 0, 0, 0]; if (!this.battery) this.rtc.ok = false; this.boot(1); }
     if (!this.v5 && this.powered) { this.powered = false; this.kill(); this.leds.fill(0); if (!this.battery) this.rtc.ok = false; }
   }
   chipOff() { this.pins = {}; this.pwms = {}; this.muxSel = 0; this.expanderReset(); this.i2cState = {}; this.wires = {}; this.dhts = {}; this.net = { ...this.net, ap: false, up: false }; }
@@ -230,7 +232,7 @@ class Board {
   expOut(bit) { return !(this.exp.reg[6] >> bit & 1) && !!(this.exp.reg[2] >> bit & 1); }
   cardOn() { return this.card && this.v5 && this.expOut(6); }
   i2c(addr, w, rn) {
-    const r = this.i2cMain(addr, w, rn), where = addr === 0x74 ? 'Relay chip' : addr === 0x70 ? 'I2C switch' : addr === 0x48 ? 'Current meter' : addr === 0x68 ? 'Clock' : this.muxPort();
+    const r = this.i2cMain(addr, w, rn), where = addr === 0x74 ? 'Relay chip' : addr === 0x70 ? 'I2C switch' : addr === 0x48 ? 'Current meter' : addr === 0x68 ? 'Clock' : addr === 0x60 ? 'Dimmers' : this.muxPort();
     if (r || !this.scanning(addr, w, rn)) this.trace(where, '0x' + addr.toString(16) + (w.length ? ' write ' + hex(w) : '') + (rn ? ' read ' + (r ? hex(r) : '') : '') + (r ? '' : ' no answer'), !!r);
     return r;
   }
@@ -250,6 +252,10 @@ class Board {
       return rn ? [a.reg[a.ptr] >> 8, a.reg[a.ptr] & 255].slice(0, rn) : [];
     }
     if (addr === 0x68) return this.clock(w, rn);
+    if (addr === 0x60) {      // MCP4728: channel, reference and gain, value
+      for (let i = 0; i + 2 < w.length; i += 3) if ((w[i] & 0xF8) === 0x40) this.dac[w[i] >> 1 & 3] = ((w[i + 1] & 15) << 8 | w[i + 2]) * (w[i + 1] & 0x80 ? w[i + 1] & 0x10 ? 1 : 0.5 : 0.8);
+      return rn ? new Array(rn).fill(0xC0) : [];
+    }
     if (this.muxSel >> 4 & 1 && addr === 0x39 && this.cardOn()) { if (w.length) this.sts = w[0]; const t = Math.round(near(41, 0.3) * 256); return rn ? [this.sts === 0 ? t >> 8 : this.sts === 2 ? t & 0xC0 : 0] : []; }
     const all = I2C.filter(p => this.muxSel >> p.ch & 1).flatMap(p => this.plugs[p.x]).filter(d => d.addr === addr && d.fault !== 'cut');
     if (!all.length || !this.v5) return null;
@@ -319,14 +325,17 @@ class Board {
     }
   }
   overvolt(o, volts) { const d = this.plugs[o.x][0]; if (!d || d.burnt || !volts || volts <= d.volts * 1.5) return; d.over = (d.over || 0) + 1; if (d.over > 8) { d.burnt = true; this.say(o.x + ': ' + volts + ' V destroyed the ' + this.thing(d).name + ' made for ' + d.volts + ' V. Check jumper ' + o.supply, 'bad'); } }
+  dimVolts(ch) { return this.v24 && this.v5 && this.fuses.F1.ok && this.expOut(7) ? Math.min(10.2, this.dac[ch] * 0.0025) : 0; }
+  dimLamp(d) { const fed = d.feed === 'always' || this.relayOn(d.feed === 'X24' ? 0 : 1), v = d.fault === 'cut' ? 10 : this.dimVolts(d.ch); return { on: fed, volts: v, light: fed ? Math.max(0.1, v / 10) : 0 }; }   // an open dimming input means full light
   // --------------------------------------------------------------- plugging in ---
-  kindOf(x) { return PORTS.some(p => p.x === x) ? 'port' : I2C.some(p => p.x === x) ? 'i2c' : RS485.some(p => p.x === x) ? 'rs485' : 'load'; }
+  kindOf(x) { return PORTS.some(p => p.x === x) ? 'port' : I2C.some(p => p.x === x) ? 'i2c' : RS485.some(p => p.x === x) ? 'rs485' : DIMS.some(p => p.x === x) ? 'dim' : 'load'; }
   attach(x, type, extra = {}) {
     const kind = this.kindOf(x), t = THINGS[kind][type]; if (!t) throw new Error('Nothing called ' + type);
     const d = { kind, type, fault: 'ok', v: (t.v || []).map(v => v[4]) };
     if (kind === 'port') { d.pull = t.pull; if (type === 'ds18b20') { d.rom = [0x28, 0xFF, 0x64, 0x1E, Math.floor(Math.random() * 256), Math.floor(Math.random() * 256), 0x03]; d.rom.push(crc8(d.rom)); } }
     if (kind === 'i2c') d.addr = t.addr[0]; if (kind === 'rs485') { d.addr = t.addr; d.baud = t.baud; } if (kind === 'load') { d.volts = t.volts; d.amps = t.amps; d.contact = 'NO'; }
-    Object.assign(d, extra); if (kind === 'i2c' || kind === 'rs485') this.plugs[x].push(d); else this.plugs[x] = [d];
+    if (kind === 'dim') { const all = DIMS.find(p => p.x === x).dims; d.ch = all.find(c => !this.plugs[x].some(o => o.ch === c)); if (d.ch === undefined) throw new Error('Both dimmers of ' + x + ' are in use'); d.colour = ['white', 'red', 'blue', 'farred'][d.ch]; d.feed = 'X25'; }
+    Object.assign(d, extra); if (kind === 'i2c' || kind === 'rs485' || kind === 'dim') this.plugs[x].push(d); else this.plugs[x] = [d];
     for (const k of Object.keys(this.lines)) if (k.startsWith(x)) delete this.lines[k];
     this.say(t.name + ' connected to ' + x); return d;
   }
@@ -384,10 +393,10 @@ class Board {
     J('JP10', '5V'); this.attach('X5', 'soil'); J('JP12', '5V'); this.attach('X6', 'soil', { v: [55] }); J('JP14', '24V'); J('JP13', '4-20mA'); this.attach('X7', 'ma20'); this.attach('X8', 'leak'); this.attach('X9', 'float');
     this.attach('X10', 'sht31'); this.attach('X11', 'scd41'); this.attach('X12', 'ezo_ph'); this.attach('X2', 'soil7in1'); this.attach('X1', 'par_485');
     J('JP3', '24V'); this.attach('X20', 'led'); J('JP4', '12V'); this.attach('X21', 'fan'); J('JP5', '12V'); this.attach('X22', 'pump'); J('JP6', '12V'); this.attach('X23', 'pump');
-    J('JP7', '24V'); this.attach('X24', 'valve'); this.attach('X25', 'lamp', { own: true });
+    J('JP7', '24V'); this.attach('X24', 'valve'); this.attach('X25', 'lamp', { own: true }); this.attach('X26', 'lamp'); this.attach('X26', 'lamp'); this.attach('X27', 'lamp');
     this.events = [];
   }
 }
-root.NeuroGrowBoard = { Board, PORTS, I2C, RS485, OUTS, RELAYS, THINGS, FAULTS, PIN_USE, RAILS, hex };
+root.NeuroGrowBoard = { Board, PORTS, I2C, RS485, OUTS, RELAYS, DIMS, THINGS, FAULTS, PIN_USE, RAILS, hex };
 if (typeof module !== 'undefined') module.exports = root.NeuroGrowBoard;
 })(typeof window !== 'undefined' ? window : globalThis);

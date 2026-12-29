@@ -28,7 +28,7 @@ class VirtualBoard : public Hal {
   std::set<std::string> dead;             // unplugged sensors: sht31 scd41 soil1 soil2 water npk leak
   bool leak = false, tankEmpty = false, pumpBlocked = false, shortCircuit = false;
   std::map<std::string, std::string> files;
-  std::vector<float> level = std::vector<float>(6, 0);
+  std::vector<float> level = std::vector<float>(10, 0);
   std::vector<std::string> notified;
   bool restarted = false, storageFull = false;
   bool plants = true;                     // false freezes the room, for exact tests
@@ -54,10 +54,11 @@ class VirtualBoard : public Hal {
   std::vector<uint64_t> oneWireScan(uint8_t port) override;
   bool ds18b20(uint8_t port, uint64_t rom, float& c) override;
 
-  int outputChannels() override { return 6; }
-  std::string outputLabel(uint8_t ch) override { return ch < 4 ? "Output " + std::to_string(ch + 1) : "Relay " + std::to_string(ch - 3); }
-  bool outputDimmable(uint8_t ch) override { return ch < 4; }
-  void setOutput(uint8_t ch, float l) override { if (ch < 6) level[ch] = l; }
+  int outputChannels() override { return 10; }
+  bool outputIsSignal(uint8_t ch) override { return ch > 5; }
+  std::string outputLabel(uint8_t ch) override { return ch < 4 ? "Output " + std::to_string(ch + 1) : ch < 6 ? "Relay " + std::to_string(ch - 3) : "Dimmer " + std::to_string(ch - 5); }
+  bool outputDimmable(uint8_t ch) override { return ch < 4 || ch > 5; }
+  void setOutput(uint8_t ch, float l) override { if (ch < 10) level[ch] = l; }
   bool outputCurrent(uint8_t ch, float& a) override;
   void relaySend(const std::string& mac, const Bytes& f) override { if (!relayDown && (mac == RELAY_MAC || mac == MAC_ALL)) _toRelay.push_back(f); }
   void httpCommand(const std::string& node, const std::string& url) override { http.push_back({node, url}); }

@@ -45,6 +45,8 @@ struct Hal {
   virtual int outputChannels() { return 0; }
   virtual std::string outputLabel(uint8_t ch) { return "Output " + std::to_string(ch + 1); }
   virtual bool outputDimmable(uint8_t ch) { return false; }
+  virtual bool outputIsSignal(uint8_t ch) { return false; }    // a 0-10 V dimming output: sets the brightness of a lamp driver, cannot switch it off
+  virtual bool outputPresent(uint8_t ch) { return true; }      // false: only newer versions of the board have it
   virtual void setOutput(uint8_t ch, float level) = 0;                // 0..1
   virtual bool outputCurrent(uint8_t ch, float& amps) { return false; }
 

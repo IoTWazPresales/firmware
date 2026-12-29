@@ -61,6 +61,13 @@ test('outputs, relays, fuses and resets', async () => {
   await mode('pump', 'on'); await run(b, 2); b.plugs.X22[0].fault = 'short'; await run(b, 5); const p = (await api(b, 'GET', 'state')).outputs.find(o => o.id === 'pump'); assert.ok(!b.duty(2) && b.fuses.F4.ok, 'short circuit switched off before the fuse blows: ' + JSON.stringify(p) + b.events.map(e => e.text).slice(-3)); assert.ok(p.fault || p.locked || p.error || p.reason, JSON.stringify(p));
   b.setJumper('JP4', '24V'); await mode('fan', 'on'); await run(b, 8); assert.ok(b.plugs.X21[0].burnt, '24 V on a 12 V fan'); return b;
 });
+test('0-10 V dimming outputs', async () => {
+  const b = await fresh(b => b.example()); await run(b, 15);
+  await api(b, 'POST', 'outputs', { id: 'grow', name: 'Grow light', type: 'light', ch: 5, mix: 'veg', lamps: [{ colour: 'white', ch: 6 }, { colour: 'red', ch: 7 }, { colour: 'farred', ch: 8 }] });
+  await api(b, 'POST', 'outputs/grow/mode', { mode: 'on', seconds: 600, level: 0.5 }); await run(b, 5);
+  close(b.dimVolts(0), 5, 0.02); close(b.dimVolts(1), 3, 0.02); close(b.dimVolts(2), 0.5, 0.02); assert.ok(b.relayOn(1) && b.dimLamp(b.plugs.X26[0]).on);
+  b.press('reset', true); assert.equal(b.dimVolts(0), 0, 'reset lets the dimmers go to 0 V'); assert.ok(!b.dimLamp(b.plugs.X26[0]).on); b.press('reset', false); return b;
+});
 test('button, watchdog and USB power', async () => {
   const b = await fresh(b => b.example()); b.plugUsb(true); b.plug24(false); await run(b, 5); assert.ok(b.chip.m && b.rail('12V') === 0 && b.boots === 1, 'keeps running on USB');
   b.held.boot = true; await run(b, 12); b.held.boot = false; await started(b); assert.equal(b.boots, 2); token = ''; assert.equal((await api(b, 'GET', 'hello')).needsSetup, true);

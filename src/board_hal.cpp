@@ -15,14 +15,14 @@ BoardHal hal;
 static std::recursive_mutex i2cMx, fsMx;
 static HardwareSerial* serials[2] = {&Serial1, &Serial2};
 static uint32_t serialBaud[2]; static char serialParity[2];
-static constexpr uint8_t EXPANDER = 0x74, MUX = 0x70, ADC = 0x48, RTC = 0x68;
+static constexpr uint8_t EXPANDER = 0x74, DAC = 0x60, MUX = 0x70, ADC = 0x48, RTC = 0x68;
 static const char* ROOT = "/fs";
 
 // ---------------------------------------------------------------- outputs ---
 void BoardHal::outputsOff() {
   for (int i = 0; i < BOARD.outCount; i++) {
     auto& o = BOARD.out[i];
-    if (o.expander) continue;
+    if (o.expander || o.dac) continue;
     digitalWrite(o.pin, o.activeLow);
     pinMode(o.pin, OUTPUT);
     digitalWrite(o.pin, o.activeLow);
@@ -38,13 +38,26 @@ void BoardHal::outputsOff() {
 }
 bool BoardHal::writeExpander() {
   std::lock_guard<std::recursive_mutex> g(i2cMx);
-  uint8_t out[] = {2, expander.load()}, dir[] = {6, 0b10010000};
+  uint8_t out[] = {2, expander.load()}, dir[] = {6, (uint8_t)(_dacSeen ? 0b00010000 : 0b10010000)};   // P7 switches the 0-10 V amplifiers on, once their values are set
   // The direction is written too: after a power dip the chip comes back with every pin as an input
   return expanderOk = xfer(EXPANDER, out, 2, nullptr, 0) && xfer(EXPANDER, dir, 2, nullptr, 0);
 }
 void BoardHal::setExpander(int bit, bool on) {
   if (on) expander |= 1 << bit; else expander &= ~(1 << bit);
   if (_house) xTaskNotifyGive(_house); else if (BOARD.expander) writeExpander();
+}
+// The 0-10 V outputs of board v20: a four channel converter (MCP4728) and amplifiers, 2.5 mV per step at the terminals
+void BoardHal::dimmers() {
+  uint32_t now = millis();
+  if (!_dacSeen && _dacAt && now - _dacAt < 10000) return;       // board v19 has none; look again now and then
+  uint16_t v[4] = {}; bool changed = false;
+  for (int i = 0; i < BOARD.outCount; i++) if (BOARD.out[i].dac) { int k = BOARD.out[i].pin; v[k] = lroundf(_level[i] * 4000); changed |= v[k] != _dacSent[k]; }
+  if (_dacSeen && !changed && now - _dacAt < 5000) return;        // written again every 5 seconds, in case the chip lost its power for a moment
+  uint8_t d[12]; for (int k = 0; k < 4; k++) { d[k * 3] = 0x40 | k << 1; d[k * 3 + 1] = 0x90 | v[k] >> 8; d[k * 3 + 2] = v[k]; }   // internal reference, gain 2
+  std::lock_guard<std::recursive_mutex> g(i2cMx);
+  _dacAt = now ? now : 1;
+  if (xfer(DAC, d, 12, nullptr, 0)) { _dacFails = 0; memcpy(_dacSent, v, sizeof v); if (!_dacSeen) { _dacSeen = true; writeExpander(); } }
+  else if (_dacSeen) _dacFails++;
 }
 void BoardHal::housekeeping() {
   _house = xTaskGetCurrentTaskHandle();
@@ -57,6 +70,7 @@ void BoardHal::housekeeping() {
       _expanderFails = fails;
       if (fails > 3) { delayMs(2000); continue; }   // leave the bus to the others
     }
+    if (BOARD.mux) dimmers();
     if (!BOARD.currentSense || millis() - seen < 400 || millis() - pausedAt < pause) continue;
     seen = millis(); pause = 0;
     for (int ch = 0; ch < 4; ch++) {
@@ -69,6 +83,8 @@ void BoardHal::housekeeping() {
 std::string BoardHal::fault() {
   if (BOARD.expander && _expanderFails > 3) return "The relays on this board do not answer. Relay 1 and 2 may not switch. Turn the power off and on, and have the board checked if this stays.";
   if (BOARD.currentSense && _currentFails > 3) return "The current measurement of this board does not answer. Overload protection from the app is off, only the built-in protection of the outputs works.";
+  if (_dacFails > 3) return "The 0-10 V outputs of this board do not answer. Dimmed lights stay at their last brightness.";
+  if (_dacWanted && !_dacSeen && millis() > 15000) return "A light uses a 0-10 V output, but this board has none. They come with board version 20.";
   return "";
 }
 bool BoardHal::outputCurrent(uint8_t ch, float& a) {   // the latest measurement
@@ -79,7 +95,8 @@ void BoardHal::setOutput(uint8_t ch, float level) {
   if (ch >= BOARD.outCount) return;
   auto& o = BOARD.out[ch];
   _level[ch] = level;
-  if (o.expander) setExpander(o.pin, level > 0);
+  if (o.dac) { if (level > 0) _dacWanted = true; if (_house) xTaskNotifyGive(_house); }
+  else if (o.expander) setExpander(o.pin, level > 0);
 #ifndef QEMU   // the emulator has no PWM timer
   else if (o.pwm) {
     static uint8_t attached = 0;
@@ -131,7 +148,7 @@ bool BoardHal::muxed(uint8_t ch, uint8_t addr, const uint8_t* w, size_t wn, uint
   std::lock_guard<std::recursive_mutex> g(i2cMx);
   if (BOARD.mux) {
     // These chips sit in front of the multiplexer, so a sensor with the same address cannot be told apart
-    if (addr == EXPANDER || addr == MUX || addr == ADC || addr == RTC) return false;
+    if (addr == EXPANDER || addr == MUX || addr == ADC || addr == RTC || (addr == DAC && _dacSeen)) return false;
     uint8_t sel = 1 << ch;
     if (_muxDown && millis() - _muxDownAt < 5000) return false;   // no use trying every address of a scan
     _muxDown = false;

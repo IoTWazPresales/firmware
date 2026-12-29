@@ -157,12 +157,25 @@ static std::string parse(Controller& c, JsonObjectConst j, Output& o, bool isNew
   in.list("areas", o.areas); in.u("maxOnS", o.maxOnS); in.u("minOnS", o.minOnS); in.u("minOffS", o.minOffS); in.u("dailyMaxS", o.dailyMaxS);
   in.list("follows", o.follows); in.list("notWith", o.notWith);
   in.f("maxAmps", o.maxAmps); in.f("minAmps", o.minAmps); in.b("enabled", o.enabled);
+  in.b("heatDim", o.heatDim); in.s("mix", o.mix);
+  if (in.has("own")) { o.own.clear(); for (JsonPairConst p : j["own"].as<JsonObjectConst>()) o.own[p.key().c_str()] = std::clamp(num(p.value(), 0), 0.0f, 1.0f); }
+  if (in.has("lamps")) { o.lamps.clear(); for (JsonObjectConst l : j["lamps"].as<JsonArrayConst>()) { Lamp x; x.colour = str(l["colour"], "white"); x.ch = l["ch"] | 0; x.most = std::clamp(num(l["most"], 1), 0.05f, 1.0f); o.lamps.push_back(x); } }
+  if (o.type != "light") o.lamps.clear();
+  if (o.mix != "stage" && o.mix != "own" && !builtinMix(o.mix)) return "Unknown colour mix";
+  for (auto& l : o.lamps) {
+    if (l.ch >= c.hal.outputChannels() || !c.hal.outputDimmable(l.ch)) return "Colour channels need a dimmable output";
+    if (std::none_of(kColours, kColours + kColourCount, [&](const char* k) { return l.colour == k; })) return "Unknown colour";
+    if (std::count_if(o.lamps.begin(), o.lamps.end(), [&](const Lamp& x) { return x.ch == l.ch; }) > 1) return "Two colours are on the same connector";
+    for (auto& x : c.outputs) if (x.id != o.id) { bool used = x.node.empty() && x.ch == l.ch; for (auto& y : x.lamps) used |= y.ch == l.ch; if (used) return "'" + x.name + "' already uses " + c.hal.outputLabel(l.ch); }
+  }
+  if (o.node.empty() && o.ch < c.hal.outputChannels() && c.hal.outputIsSignal(o.ch) && std::none_of(o.lamps.begin(), o.lamps.end(), [&](const Lamp& l) { return l.ch == o.ch; })) return "A 0-10 V output only sets brightness. Choose what switches the light, and add the 0-10 V output as a colour channel";
   if (o.name.empty()) return "Give the output a name";
   if (o.type == "doser" && !o.maxOnS) return "A dosing pump needs a longest run time";
   if (o.node.empty() && o.ch >= c.hal.outputChannels()) return "That output does not exist on this board";
   if (!o.node.empty()) { auto n = c.wireless->node(o.node); if (!n) return "Unknown relay board"; if (o.ch >= n->channels) return "That relay board has only " + std::to_string(n->channels) + " channels"; }
   if (o.minOnS && o.maxOnS && o.minOnS >= o.maxOnS) return "The shortest run must be below the longest run";
   for (auto& x : c.outputs) if (x.id != o.id && x.node == o.node && x.ch == o.ch) return "'" + x.name + "' already uses that connector";
+  if (o.node.empty()) for (auto& x : c.outputs) if (x.id != o.id) for (auto& l : x.lamps) if (l.ch == o.ch) return "'" + x.name + "' already uses that connector";
   for (auto& a : o.areas) if (!c.area(a)) return "Unknown grow area";
   for (auto* l : {&o.follows, &o.notWith}) for (auto& r : *l) if (r == o.id || !c.output(r)) return "Unknown linked output";
   for (auto& f : o.follows) if (auto x = c.output(f)) if (!x->follows.empty()) return "An output cannot follow one that follows another";
@@ -173,13 +186,18 @@ static void write(const Controller& c, const Output& o, JsonObject j, bool rt) {
   putList(j["areas"], o.areas); putList(j["follows"], o.follows); putList(j["notWith"], o.notWith);
   j["maxOnS"] = o.maxOnS; j["minOnS"] = o.minOnS; j["minOffS"] = o.minOffS; j["dailyMaxS"] = o.dailyMaxS;
   putNum(j["maxAmps"], o.maxAmps); putNum(j["minAmps"], o.minAmps); j["enabled"] = o.enabled;
+  if (o.type == "light") {
+    auto l = j["lamps"].to<JsonArray>(); for (auto& x : o.lamps) { auto k = l.add<JsonObject>(); k["colour"] = x.colour; k["ch"] = x.ch; putNum(k["most"], x.most); if (rt) putNum(k["now"], x.now); }
+    j["mix"] = o.mix; j["heatDim"] = o.heatDim; auto w = j["own"].to<JsonObject>(); for (auto& x : o.own) putNum(w[x.first], x.second);
+    if (rt && !o.lamps.empty()) j["mixNow"] = o.mixNow;
+  }
   if (!rt) return;
   uint64_t now = c.hal.ms();
   j["on"] = o.on; putNum(j["level"], o.level); j["mode"] = modeName(o.mode); j["reason"] = o.reason; j["trip"] = o.trip;
   if (o.mode != Mode::Auto && o.manualUntil) j["manualLeftS"] = o.manualUntil > now ? (uint32_t)((o.manualUntil - now) / 1000) : 0;
   j["sinceS"] = (uint32_t)((now - o.since) / 1000); j["onTodayS"] = (uint32_t)o.onTodayS;
   putNum(j["amps"], o.amps); j["reachable"] = o.reachable;
-  j["dimmable"] = o.node.empty() && c.hal.outputDimmable(o.ch);
+  j["dimmable"] = !o.lamps.empty() || (o.node.empty() && c.hal.outputDimmable(o.ch));
   j["connector"] = o.node.empty() ? c.hal.outputLabel(o.ch) : o.node + " / " + std::to_string(o.ch + 1);
 }
 
@@ -190,7 +208,7 @@ static std::string parse(Controller& c, JsonObjectConst j, Rule& r) {
   in.f("level", r.level); in.s("quantity", r.quantity); in.s("sensor", r.sensor); in.b("below", r.below);
   in.f("on", r.on); in.f("off", r.off); in.b("useTarget", r.useTarget); in.s("onLoss", r.onLoss);
   in.u("runS", r.runS); in.u("everyS", r.everyS); in.u("maxPerDay", r.maxPerDay);
-  in.f("hours", r.hours); in.f("dliStop", r.dliStop); in.s("when", r.when);
+  in.f("hours", r.hours); in.f("dliStop", r.dliStop); in.u("fadeM", r.fadeM); in.s("when", r.when);
   if (in.has("start") && (r.start = parseHm(str(j["start"]))) < 0) return "The start time must look like 06:00";
   if (in.has("times")) { r.times.clear(); for (JsonVariantConst t : j["times"].as<JsonArrayConst>()) { int m = parseHm(str(t)); if (m < 0) return "Times must look like 08:30"; r.times.push_back(m); } }
   if (in.has("days")) { r.days = 0; for (JsonVariantConst d : j["days"].as<JsonArrayConst>()) if (d.is<int>() && d.as<int>() >= 0 && d.as<int>() < 7) r.days |= 1 << d.as<int>(); }
@@ -214,6 +232,7 @@ static std::string parse(Controller& c, JsonObjectConst j, Rule& r) {
   } else if (r.type == "light") {
     if (!r.useTarget && (!std::isfinite(r.hours) || r.hours <= 0 || r.hours > 24)) return "Light hours must be between 0 and 24";
     if (r.useTarget && r.area.empty()) return "Crop targets need a grow area";
+    if (r.fadeM > 180) return "Sunrise and sunset can take up to 180 minutes";
   } else if (r.type == "interval") {
     if (!r.everyS || r.runS >= r.everyS) return "The run time must be shorter than the interval";
   } else if (r.type == "times") {
@@ -233,7 +252,7 @@ static void write(const Controller&, const Rule& r, JsonObject j, bool rt) {
   j["id"] = r.id; j["name"] = r.name; j["area"] = r.area; j["output"] = r.output; j["type"] = r.type; j["enabled"] = r.enabled; j["block"] = r.block;
   putNum(j["level"], r.level); j["quantity"] = r.quantity; j["sensor"] = r.sensor; j["below"] = r.below; putNum(j["on"], r.on); putNum(j["off"], r.off);
   j["useTarget"] = r.useTarget; j["onLoss"] = r.onLoss; j["runS"] = r.runS; j["everyS"] = r.everyS; j["maxPerDay"] = r.maxPerDay;
-  j["start"] = hm(r.start); putNum(j["hours"], r.hours); putNum(j["dliStop"], r.dliStop);
+  j["start"] = hm(r.start); putNum(j["hours"], r.hours); putNum(j["dliStop"], r.dliStop); j["fadeM"] = r.fadeM;
   auto t = j["times"].to<JsonArray>(); for (int m : r.times) t.add(hm(m));
   auto d = j["days"].to<JsonArray>(); for (int i = 0; i < 7; i++) if (r.days >> i & 1) d.add(i);
   if (r.winFrom >= 0 && r.winTo >= 0) { auto w = j["window"].to<JsonArray>(); w.add(hm(r.winFrom)); w.add(hm(r.winTo)); }

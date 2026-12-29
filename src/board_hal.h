@@ -34,7 +34,7 @@ struct BoardHal : ng::Hal {
   Place portPlace(uint8_t p) override { return {BOARD.port[p].plug, "GPIO " + std::to_string(BOARD.port[p].pin)}; }
   Place i2cPlace(uint8_t c) override { return {BOARD.i2cPlug[c], BOARD.mux ? "TCA9548A channel " + std::to_string(c) : "GPIO " + std::to_string(BOARD.sda) + "/" + std::to_string(BOARD.scl)}; }
   Place modbusPlace(uint8_t b) override { auto& r = BOARD.rs485[b]; return {r.plug, "GPIO " + std::to_string(r.tx) + "/" + std::to_string(r.rx) + "/" + std::to_string(r.de)}; }
-  Place outputPlace(uint8_t c) override { auto& o = BOARD.out[c]; return {o.plug, o.expander ? "TCA9539 P0" + std::to_string(o.pin) : "GPIO " + std::to_string(o.pin)}; }
+  Place outputPlace(uint8_t c) override { auto& o = BOARD.out[c]; return {o.plug, o.dac ? "0-10 V" : o.expander ? "TCA9539 P0" + std::to_string(o.pin) : "GPIO " + std::to_string(o.pin)}; }
   bool analogMv(uint8_t port, float& mv) override;
   bool digital(uint8_t port, bool& level) override;
   bool pulses(uint8_t port, uint32_t& total) override;
@@ -44,7 +44,9 @@ struct BoardHal : ng::Hal {
 
   int outputChannels() override { return BOARD.outCount; }
   std::string outputLabel(uint8_t ch) override { return BOARD.out[ch].label; }
-  bool outputDimmable(uint8_t ch) override { return ch < BOARD.outCount && BOARD.out[ch].pwm; }
+  bool outputDimmable(uint8_t ch) override { return ch < BOARD.outCount && (BOARD.out[ch].pwm || BOARD.out[ch].dac); }
+  bool outputIsSignal(uint8_t ch) override { return ch < BOARD.outCount && BOARD.out[ch].dac; }
+  bool outputPresent(uint8_t ch) override { return ch < BOARD.outCount && (!BOARD.out[ch].dac || _dacSeen); }
   void setOutput(uint8_t ch, float level) override;
   bool outputCurrent(uint8_t ch, float& amps) override;
   void relaySend(const std::string& mac, const ng::Bytes& f) override { if (onRelay) onRelay(mac, f); }
@@ -63,7 +65,9 @@ struct BoardHal : ng::Hal {
  private:
   enum Use : uint8_t { None, Analog, Digital, Pulse, Wire1 };
   Use _use[8] = {};
-  float _level[8] = {};
+  float _level[10] = {};
+  volatile bool _dacSeen = false, _dacWanted = false; int _dacFails = 0; uint32_t _dacAt = 0; uint16_t _dacSent[4] = {};
+  void dimmers();
   int _busErrors = 0, _currentFails = 0;
   volatile float _amps[4] = {NAN, NAN, NAN, NAN}; volatile uint32_t _ampsAt[4] = {};
   uint32_t _muxDownAt = 0; bool _muxDown = false;

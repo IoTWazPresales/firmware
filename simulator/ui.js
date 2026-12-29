@@ -1,7 +1,7 @@
 // The page around the virtual board: draws the board from its layout, lets you plug things in, and connects the interface.
 (function () {
 'use strict';
-const { Board, PORTS, I2C, RS485, OUTS, RELAYS, THINGS, FAULTS, PIN_USE, RAILS } = window.NeuroGrowBoard, L = window.BOARD_LAYOUT, programs = { main: window.NeuroGrow_main, relay: window.NeuroGrow_relay };
+const { Board, PORTS, I2C, RS485, OUTS, RELAYS, DIMS, THINGS, FAULTS, PIN_USE, RAILS } = window.NeuroGrowBoard, L = window.BOARD_LAYOUT, programs = { main: window.NeuroGrow_main, relay: window.NeuroGrow_relay };
 const $ = s => document.querySelector(s), parts = Object.fromEntries(L.parts.map(p => [p.ref, p]));
 let b, speed = 1, busy = false, sel = 'X5', tab = 'part', token = '', live = [];
 const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) if (k.startsWith('on') || k in e && k !== 'list') e[k] = v; else e.setAttribute(k, v); e.append(...kids.filter(k => k !== null && k !== undefined && k !== false)); return e; };
@@ -12,7 +12,7 @@ const watch = f => { live.push(f); f(); };
 const now = f => { const e = el('span', { className: 'live' }); watch(() => { const v = f(), t = Array.isArray(v) ? v[0] : v; if (e.textContent !== t) e.textContent = t; e.className = 'live ' + (Array.isArray(v) ? v[1] : ''); }); return e; };
 
 // ------------------------------------------------------------ the drawing ---
-const all = [...PORTS, ...I2C, ...RS485, ...OUTS, ...RELAYS];
+const all = [...PORTS, ...I2C, ...RS485, ...OUTS, ...RELAYS, ...DIMS];
 let paintBoard = () => {};
 function draw() {
   const g = s('svg', { viewBox: '-34 -30 282 206', role: 'group', 'aria-label': 'NeuroGrow main board' }), jobs = [];
@@ -27,6 +27,8 @@ function draw() {
   { const p = parts.U1, e = hit('U1', 'Processor ESP32-S3', 7, 1.2, 18, 25.5, '#a9adb0'); e.append(s('rect', { x: 7, y: 1.2, width: 18, height: 5.6, fill: '#23282c' }), text(16, 13, 'ESP32-S3', 'silk', { 'text-anchor': 'middle', style: 'fill:#22282d;font-weight:600' })); const t = text(16, 17.4, '', 'small', { 'text-anchor': 'middle', style: 'fill:#22282d' }); e.append(t); jobs.push(() => { t.textContent = !b.v5 ? 'no power' : b.held.reset ? 'in reset' : b.chip && b.chip.m ? 'running' : 'starting'; }); }
   { const e = big('J16', 'LoRaWAN gateway card LR1302', 'LR1302 gateway card', '', '#1b4a63'); jobs.push(() => { e.style.opacity = b.card ? 1 : .35; e.querySelector('.small').textContent = !b.card ? 'not fitted' : b.cardOn() ? 'on' : 'off'; }); }
   big('U8', '12 V converter', '12 V', 'from 24 V'); big('U9', '5 V converter', '5 V', 'from 24 V');
+  // The dimming outputs are new on v20, which has no layout yet: drawn in the free corner
+  DIMS.forEach((c, i) => { parts[c.x] = { x: 181.5 + i * 16.3, y: 0, w: 15.5, h: 17, pads: [['1', 184 + i * 16.3, 7, 'DIM'], ['2', 189.2 + i * 16.3, 7, 'DIM_B'], ['3', 194.4 + i * 16.3, 7, 'GND']] }; }); g.append(text(181.5, 21, '0-10 V dimmers, board v20', 'small'));
   // connectors, their wires and what hangs on them
   for (const c of all) {
     const p = parts[c.x], side = p.y < 5 ? 0 : p.x > 185 && p.y < 120 ? 1 : p.y > 120 ? 2 : 3, e = hit(c.x, 'Connector ' + c.x, p.x, p.y, p.w, p.h, '#c9ccc9');
@@ -67,7 +69,7 @@ function draw() {
 }
 const SHORT = { soil: 'soil', ds18b20: 'DS18B20', dht22: 'DHT22', leak: 'leak', float: 'float', flow: 'flow', v10: '0-10 V', ma20: '4-20 mA', volt: 'volts', sht31: 'SHT31', scd41: 'SCD41', bh1750: 'BH1750', ezo_ph: 'pH', ezo_ec: 'EC', soil7in1: 'soil probe', par_485: 'PAR', xymd02: 'air', co2_485: 'CO2', led: 'grow light', fan: 'fan', pump: 'pump', valve: 'valve', doser: 'dosing', lamp: 'lamp' };
 function shows(c, d) {   // what is written beside a connector: value, name, glowing
-  if (!d.length) return ['', '']; const t = b.thing(d[0]), n = d.length > 1 ? d.length + ' sensors' : SHORT[d[0].type]; if (d[0].burnt) return ['burnt', n, false]; if (d[0].fault === 'cut') return ['cut', n, false];
+  if (!d.length) return ['', '']; if (d[0].kind === 'dim') { const l = d.map(x => b.dimLamp(x)); return [l.map(x => x.on ? Math.round(x.light * 100) : 0).join('/') + ' %', d.length > 1 ? 'lamps' : 'lamp', l.some(x => x.on)]; } const t = b.thing(d[0]), n = d.length > 1 ? d.length + ' sensors' : SHORT[d[0].type]; if (d[0].burnt) return ['burnt', n, false]; if (d[0].fault === 'cut') return ['cut', n, false];
   if (d[0].kind === 'load') { const l = b.loadState(c.x); return [l.on ? fix(l.amps, l.amps < 1 ? 2 : 1) + ' A' : 'off', n, l.on]; }
   const [, unit, , max] = t.v[0], v = d[0].v[0]; return [unit === 'yes/no' ? (v ? (d[0].type === 'leak' ? 'wet' : 'full') : d[0].type === 'leak' ? 'dry' : 'empty') : fix(v, max > 100 ? 0 : max < 20 ? 1 : 0) + (unit.length < 4 && unit ? ' ' + unit : ''), n];
 }
@@ -84,6 +86,7 @@ function thingCard(c, d, i) {
   const t = b.thing(d), kind = d.kind, card = el('div', { className: 'card' }), again = () => panel();
   card.append(el('div', { className: 'head' }, el('strong', { textContent: t.name }), el('button', { type: 'button', textContent: 'Unplug', onclick: () => { b.detach(c.x, i); again(); } })));
   if (d.burnt) card.append(el('p', { className: 'bad' }, 'Destroyed by too high a voltage. ', el('button', { type: 'button', textContent: 'Fit a new one', onclick: () => { d.burnt = false; d.over = 0; again(); } })));
+  if (kind === 'dim') { card.append(pick('Wired to', el('span', { textContent: 'pin ' + (d.ch % 2 + 1) + ', dimmer ' + (d.ch + 1) })), pick('Colour', option(Object.entries({ white: 'White', warm: 'Warm white', cool: 'Cool white', red: 'Deep red', blue: 'Blue', green: 'Green', farred: 'Far red', uv: 'UV' }), () => d.colour, x => { d.colour = x; })), pick('Mains switched by', seg([['X24', 'Relay 1'], ['X25', 'Relay 2'], ['always', 'Always on']], () => d.feed, x => { d.feed = x; })), pick('Condition', seg(Object.entries(FAULTS.dim), () => d.fault, x => { d.fault = x; })), pick('Now', now(() => { const l = b.dimLamp(d); return fix(l.volts, 1) + ' V, ' + (l.on ? 'gives ' + Math.round(l.light * 100) + ' % light' : 'off'); }))); return card; }
   if (kind !== 'load') card.append(...t.v.map((v, k) => v[1] === 'yes/no' ? check(v[0], () => d.v[k] > 0, x => { d.v[k] = x ? 1 : 0; }) : slider(v[0], v[1], v[2], v[3], () => d.v[k], x => { d.v[k] = x; })));
   else { card.append(slider('Made for', 'V', 1, 30, () => d.volts, x => { d.volts = x; d.over = 0; }), slider('Draws', 'A', 0, 15, () => d.amps, x => { d.amps = x; })); if (c.bit !== undefined) card.append(pick('Wired to', seg([['NO', 'Normally open'], ['NC', 'Normally closed']], () => d.contact, x => { d.contact = x; })), check('Has its own power supply (dry contact)', () => d.own, x => { d.own = x; })); }
   if (kind === 'i2c' && t.addr.length > 1) card.append(pick('Address', seg(t.addr.map(a => [a, '0x' + a.toString(16).toUpperCase()]), () => d.addr, x => { d.addr = x; })));
@@ -97,11 +100,12 @@ function partPanel(p) {
     p.append(el('h2', { textContent: 'Power' }), el('div', { className: 'cols' }, el('div', {}, check('24 V supply on J2', () => b.v24, x => b.plug24(x)), check('USB cable on J3', () => b.usb, x => b.plugUsb(x)), check('Clock battery in J1', () => b.battery, x => { b.battery = x; }), el('p', { className: 'dim', textContent: 'USB runs the processor and 5 V sensors. 24 V and 12 V, and so most loads and the RS-485 sensors, need the 24 V supply.' })),
       el('table', {}, el('tbody', {}, ...['24V', '12V', '5V', '3.3V'].map(r => el('tr', {}, el('td', { textContent: r.replace('V', ' V') }), el('td', {}, now(() => b.rail(r) ? ['on', 'good'] : ['off', 'dim'])))), el('tr', {}, el('td', { textContent: 'From the supply' }), el('td', {}, now(() => fix(b.v24 ? (b.total || 0) + .12 : 0, 2) + ' A')))))), fuseRow('F1', '15 A, whole board')); return;
   }
-  const c = all.find(c => c.x === sel); if (!c) return; const kind = b.kindOf(c.x), list = THINGS[kind], multi = kind === 'i2c' || kind === 'rs485', d = b.plugs[c.x];
-  const title = { port: 'sensor port', i2c: 'I2C sensors', rs485: 'RS-485 sensors', load: c.bit !== undefined ? 'relay ' + (c.bit + 1) : 'switched output ' + (OUTS.indexOf(c) + 1) }[kind], left = el('div'), right = el('div');
+  const c = all.find(c => c.x === sel); if (!c) return; const kind = b.kindOf(c.x), list = THINGS[kind], multi = kind !== 'port' && kind !== 'load', d = b.plugs[c.x];
+  const title = { dim: '0-10 V dimmers', port: 'sensor port', i2c: 'I2C sensors', rs485: 'RS-485 sensors', load: c.bit !== undefined ? 'relay ' + (c.bit + 1) : 'switched output ' + (OUTS.indexOf(c) + 1) }[kind], left = el('div'), right = el('div');
   p.append(el('h2', { textContent: c.x + ', ' + title }), el('div', { className: 'cols' }, left, right));
   const add = option([['', multi && d.length ? 'Add another' : d.length ? 'Something else' : 'Choose what to plug in'], ...Object.entries(list).map(([k, t]) => [k, t.name])], () => '', v => { if (v) { b.attach(c.x, v); panel(); } }); add.setAttribute('aria-label', 'Plug in'); add.style.width = '100%';
-  left.append(...d.map((x, i) => thingCard(c, x, i)), add);
+  left.append(...d.map((x, i) => thingCard(c, x, i)), ...(kind === 'dim' && d.length > 1 ? [] : [add]));
+  if (kind === 'dim') { right.append(el('p', { className: 'dim', textContent: 'Each connector has two dimmers (pins 1 and 2) and the shared ground on pin 3. 0 V is the lowest brightness of the lamp driver, not off. A relay or contactor switches the lamp itself.' }), el('h3', { textContent: 'Measured' }), el('table', {}, el('tbody', {}, ...c.dims.map(i => el('tr', {}, el('td', { textContent: 'Dimmer ' + (i + 1) }), el('td', {}, now(() => fix(b.dimVolts(i), 2) + ' V'))))))); return; }
   if (kind === 'port') {
     right.append(el('h3', { textContent: 'Jumpers' }), pick('Signal ' + c.mode, seg([['direct', '0-3.3 V'], ['0-10V', '0-10 V'], ['4-20mA', '4-20 mA']], () => b.jumpers[c.mode], x => b.setJumper(c.mode, x))), pick('Sensor power ' + c.power, seg([['none', 'None'], ['3.3V', '3.3 V'], ['5V', '5 V'], ['12V', '12 V'], ['24V', '24 V']], () => b.jumpers[c.power], x => b.setJumper(c.power, x))), pick('Pull-up ' + c.pull, seg([[false, 'Open'], [true, 'Fitted']], () => b.jumpers[c.pull], x => b.setJumper(c.pull, x))));
     const t = d[0] && THINGS.port[d[0].type]; if (t) right.append(el('p', { className: 'dim', textContent: 'This one wants: ' + [{ direct: '0-3.3 V', '0-10V': '0-10 V', '4-20mA': '4-20 mA' }[t.mode] + ' signal', t.supply ? t.supply.replace('V', ' V') + ' power' : 'no power', t.wantsPull ? 'the pull-up fitted' : ''].filter(Boolean).join(', ') + '.' }), el('button', { type: 'button', textContent: 'Set the jumpers for it', onclick: () => { b.setJumper(c.mode, t.mode); b.setJumper(c.power, t.supply || 'none'); b.setJumper(c.pull, !!t.wantsPull); live.forEach(f => f()); } }));

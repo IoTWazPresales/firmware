@@ -62,7 +62,9 @@ Sensors with calibration numbers inside (BME280 and similar) list them once with
 
 ## Wireless sensors
 
-**LoRaWAN:** `"bus": "lorawan"`, `"fport": 2` for messages on one port only (0 is any). The bytes of the message are read like a reply: Add `"stale": 600` to any wireless type to call it lost after that many seconds of silence.
+**All wireless types:** `"stale": 600` calls the sensor lost after that many seconds of silence.
+
+**LoRaWAN:** `"bus": "lorawan"`, `"fport": 2` for messages on one port only (0 is any). The bytes of the message are read like a reply:
 
 ```json
 { "id": "my_lora_soil", "name": "My LoRaWAN soil sensor", "bus": "lorawan", "fport": 2,

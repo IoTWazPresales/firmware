@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSnackbar } from 'notistack';
-import { AxiosPromise } from "axios";
 
 
 
 export interface RestRequestOptions<D> {
-  read: () => AxiosPromise<D>;
-  update?: (value: D) => AxiosPromise<D>;
+  read: () => Promise<{ data: D }>;
+  update?: (value: D) => Promise<{ data: D }>;
 }
 
 export const useRest = <D>({ read, update }: RestRequestOptions<D>) => {
@@ -22,7 +21,7 @@ export const useRest = <D>({ read, update }: RestRequestOptions<D>) => {
     try {
       setData((await read()).data);
     } catch (error: any) {
-      const message = ('Problem loading data');
+      const message = error?.message || 'Problem loading data';
       enqueueSnackbar(message, { variant: 'error' });
       setErrorMessage(message);
     }
@@ -38,9 +37,7 @@ export const useRest = <D>({ read, update }: RestRequestOptions<D>) => {
       setData((await update(toSave)).data);
       enqueueSnackbar("Update successful", { variant: 'success' });
     } catch (error: any) {
-      const message = ('Problem saving data');
-      enqueueSnackbar(message, { variant: 'error' });
-      setErrorMessage(message);
+      enqueueSnackbar(error?.message || 'Problem saving data', { variant: 'error' });
     } finally {
       setSaving(false);
     }

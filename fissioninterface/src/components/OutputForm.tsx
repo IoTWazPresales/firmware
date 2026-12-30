@@ -1,0 +1,45 @@
+import { FC, useState } from 'react';
+import { Accordion, AccordionDetails, AccordionSummary, Button, FormControlLabel, Switch, Typography } from '@mui/material';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import { Output } from '../lib/types';
+import { del, post } from '../lib/api';
+import { useAction, useStore } from '../lib/store';
+import { OUTPUT_TYPES } from '../lib/suggest';
+import { LightFields } from './LightFields';
+import { Confirm, Num, Pick, PickMany, Row, Sheet, Text } from './ui';
+
+export type Slot = { node: string; ch: number; label: string; signal?: boolean };
+export const OutputForm: FC<{ o?: Output; slots: Slot[]; onClose: () => void }> = ({ o, slots, onClose }) => {
+  const { state } = useStore();
+  const { run, busy } = useAction();
+  const [f, setF] = useState<Partial<Output>>(o ?? { name: '', type: 'pump', areas: state.areas.length === 1 ? [state.areas[0].id] : [], follows: [], notWith: [], enabled: true });
+  const [slot, setSlot] = useState(o ? `${o.node}|${o.ch}` : slots[0] ? `${slots[0].node}|${slots[0].ch}` : '');
+  const cut = slot.lastIndexOf('|'), node = slot.slice(0, cut), ch = Number(slot.slice(cut + 1)), light = f.type === 'light';
+  const [ask, setAsk] = useState(false);
+  const set = (p: Partial<Output>) => setF({ ...f, ...p });
+  const others = state.outputs.filter(x => x.id !== o?.id).map(x => ({ value: x.id, label: x.name }));
+  const save = async () => {
+    const { name, type, areas, follows, notWith, maxOnS, minOnS, minOffS, dailyMaxS, maxAmps, minAmps, enabled } = f;
+    const body: any = { name: name?.trim(), type, areas, follows, notWith, enabled, node, ch, maxOnS, minOnS, minOffS, dailyMaxS, maxAmps, minAmps, ...(light ? { lamps: f.lamps, mix: f.mix, own: f.own, heatDim: f.heatDim } : {}) };
+    Object.keys(body).forEach(k => body[k] === undefined && delete body[k]);
+    ['maxOnS', 'minOnS', 'minOffS', 'dailyMaxS'].forEach(k => { if (body[k] === null) body[k] = 0; });
+    if (await run(() => post(o ? 'outputs/' + o.id : 'outputs', body), 'Saved')) onClose();
+  };
+  const opts = [...(o ? [{ value: `${o.node}|${o.ch}`, label: !o.node && state.board.outputPlaces?.[o.ch] ? `${o.connector}, ${state.board.outputPlaces[o.ch].plug}` : o.connector }] : []), ...slots.filter(s => light || !s.signal).map(s => ({ value: `${s.node}|${s.ch}`, label: s.label, note: s.signal ? 'Only for a lamp that always has power' : undefined }))];
+  return <Sheet open title={o ? o.name : 'Add a device'} onClose={onClose} actions={<>{o && <Button color="error" sx={{ mr: 'auto' }} onClick={() => setAsk(true)}>Remove</Button>}<Button onClick={onClose}>Cancel</Button><Button variant="contained" disabled={busy || !f.name?.trim() || !slot} onClick={save}>Save</Button></>}>
+    <Text label="Name" value={f.name ?? ''} onChange={name => set({ name })} placeholder="Water pump" />
+    <Pick label="What is connected" value={f.type ?? 'other'} onChange={type => set({ type })} options={OUTPUT_TYPES} help={o ? undefined : 'Sets careful safety limits for this kind of device.'} />
+    <Pick label={light ? 'Switched on and off at' : 'Connector'} value={slot} onChange={v => { setSlot(v); const s = slots.find(x => `${x.node}|${x.ch}` === v); if (s?.signal && !f.lamps?.some(l => l.ch === s.ch)) set({ lamps: [...(f.lamps ?? []), { colour: 'white', ch: s.ch, most: 1 }] }); }} options={opts} />
+    {light && <LightFields f={f} id={o?.id} node={node} ch={ch} set={set} />}
+    <PickMany label="Grow areas it serves" value={f.areas ?? []} onChange={areas => set({ areas })} options={state.areas.map(a => ({ value: a.id, label: a.name }))} />
+    <Accordion disableGutters elevation={0} defaultExpanded={!!o} sx={{ border: 1, borderColor: 'divider', '&:before': { display: 'none' } }}><AccordionSummary expandIcon={<ExpandMoreIcon />}><Typography>Safety limits</Typography></AccordionSummary><AccordionDetails sx={{ display: 'grid', gap: 2 }}>
+      <Row><Num label="Longest run" unit="s" value={f.maxOnS} onChange={v => set({ maxOnS: v as any })} min={0} help={o ? '0 means no limit' : 'Empty: chosen for you'} /><Num label="Most per day" unit="s" value={f.dailyMaxS} onChange={v => set({ dailyMaxS: v as any })} min={0} help="0 means no limit" /></Row>
+      <Row><Num label="Shortest run" unit="s" value={f.minOnS} onChange={v => set({ minOnS: v as any })} min={0} /><Num label="Shortest pause" unit="s" value={f.minOffS} onChange={v => set({ minOffS: v as any })} min={0} help="Protects compressors" /></Row>
+      <Row><Num label="Stop above" unit="A" value={f.maxAmps} onChange={v => set({ maxAmps: v })} min={0} help="Blocked pump or short circuit" /><Num label="Warn below" unit="A" value={f.minAmps} onChange={v => set({ minAmps: v })} min={0} help="Unplugged or broken" /></Row>
+      <PickMany label="Runs together with" value={f.follows ?? []} onChange={follows => set({ follows })} options={others} help="For example one pump behind several valves." />
+      <PickMany label="Never at the same time as" value={f.notWith ?? []} onChange={notWith => set({ notWith })} options={others} />
+      <FormControlLabel control={<Switch checked={f.enabled ?? true} onChange={e => set({ enabled: e.target.checked })} />} label="In use" />
+    </AccordionDetails></Accordion>
+    <Confirm open={ask} title={`Remove ${o?.name}?`} text="The connector is switched off and becomes free." yes="Remove" onClose={() => setAsk(false)} onYes={async () => { if (await run(() => del('outputs/' + o!.id), 'Removed')) onClose(); }} />
+  </Sheet>;
+};

@@ -9,7 +9,6 @@ import LockIcon from '@mui/icons-material/Lock';
 import InfoIcon from '@mui/icons-material/Info';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import WiFiService from "../../api/wifi";
-import * as WiFiApi from "../../api/wifi";
 import { WiFiSettings, WiFiStatus, WiFiConnectionStatus } from '../../types';
 import { BlockFormControlLabel, ButtonRow, FormLoader, SectionContent, ValidatedPasswordField, ValidatedTextField } from '../../components';
 import { validate, createWiFiSettingsValidator } from '../../validators';
@@ -69,7 +68,7 @@ const WiFiSettingsForm: FC = () => {
           if (status.status === WiFiConnectionStatus.WIFI_STATUS_CONNECTED) {
             enqueueSnackbar(
               `Device connected to WiFi! Disconnect from AP and connect to the same network, then access at: ${status.local_ip} or http://${data.hostname || 'neurogrow'}.local`,
-              { variant: 'success', autoHideDuration: 15000 }
+              { variant: 'success', autoHideDuration: 6000 }
             );
           } else if (attempts < 15) {
             attempts++;
@@ -150,8 +149,7 @@ const WiFiSettingsForm: FC = () => {
       const updatedSettings = await WiFiService.updateWiFiSettings(newSettings); // Update via the API
       setData(updatedSettings);
     } catch (error) {
-      setErrorMessage('Error saving Wi-Fi settings');
-      console.error(error);
+      throw error;
     } finally {
       setLoading(false);
     }
@@ -234,6 +232,7 @@ const WiFiSettingsForm: FC = () => {
             fieldErrors={fieldErrors}
             name="password"
             label="Password"
+            helperText="Leave empty to keep the stored password of this network"
             fullWidth
             variant="outlined"
             value={data?.password}
@@ -247,7 +246,8 @@ const WiFiSettingsForm: FC = () => {
           label="Hostname"
           fullWidth
           variant="outlined"
-          value={data?.hostname}
+          value={data?.hostname || ''}
+          InputLabelProps={{ shrink: true }}
           onChange={updateFormValue}
           margin="normal"
         />

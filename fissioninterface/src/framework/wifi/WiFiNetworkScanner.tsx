@@ -4,24 +4,13 @@ import WiFiService from "../../api/wifi";
 import { Button, } from '@mui/material';
 import PermScanWifiIcon from '@mui/icons-material/PermScanWifi';
 
-import * as WiFiApi from "../../api/wifi";
-
 import { WiFiNetwork, WiFiNetworkList } from '../../types';
 import { ButtonRow, FormLoader, SectionContent } from '../../components';
-import { extractErrorMessage } from '../../utils';
 
 import WiFiNetworkSelector from './WiFiNetworkSelector';
 
 const NUM_POLLS = 30;  // Increased to allow for longer scan times (15 seconds total)
 const POLLING_FREQUENCY = 500;
-
-const compareNetworks = (network1: WiFiNetwork, network2: WiFiNetwork) => {
-  if (network1.rssi < network2.rssi)
-    return 1;
-  if (network1.rssi > network2.rssi)
-    return -1;
-  return 0;
-};
 
 const WiFiNetworkScanner: FC = () => {
 
@@ -55,10 +44,10 @@ const WiFiNetworkScanner: FC = () => {
       }
       
       // Check if we have a message (no scan results available)
-      if ((response as any).message) {
+      if (response.scanned === false) {
         // No scan results - show empty list with message
         setNetworkList({ networks: [] });
-        setErrorMessage((response as any).message);
+        setErrorMessage('No scan has been done yet. Click "Scan again" to look for networks.');
         pollCount.current = 0;
         return;
       }

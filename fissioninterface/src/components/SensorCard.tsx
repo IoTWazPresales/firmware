@@ -7,12 +7,13 @@ import { useOptionalThemeMode } from '../contexts/ThemeContext';
 interface SensorCardProps {
   title: string;
   value: number | string | null;
+  digits?: number;
   unit: string;
   loading: boolean;
   chartType: 'pie' | 'circular' | 'sparkline';
   chartData?: any;
-  minThreshold?: number;
-  maxThreshold?: number;
+  minThreshold?: number | null;
+  maxThreshold?: number | null;
   deviceStatus?: boolean;
   progressValue?: number;
   healthColor?: (value: number) => string;
@@ -22,6 +23,7 @@ interface SensorCardProps {
 const SensorCard: React.FC<SensorCardProps> = ({
   title,
   value,
+  digits = 2,
   unit,
   loading,
   chartType,
@@ -37,13 +39,14 @@ const SensorCard: React.FC<SensorCardProps> = ({
   const isDashboardTheme = themeContext?.themeMode === 'dashboard';
   
   const showThresholds = minThreshold !== undefined && maxThreshold !== undefined;
+  const limit = (v?: number | null) => (v === null || v === undefined ? '—' : `${v} ${unit}`);
   const resolvedHealthColor =
     healthColor && progressValue !== undefined ? healthColor(progressValue) : 'primary';
   
   // Check if value is outside thresholds (alert condition)
   const isAlert = showThresholds && value !== null && typeof value === 'number' && (
-    (minThreshold !== null && value < minThreshold) ||
-    (maxThreshold !== null && value > maxThreshold)
+    (typeof minThreshold === 'number' && value < minThreshold) ||
+    (typeof maxThreshold === 'number' && value > maxThreshold)
   );
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -58,7 +61,7 @@ const SensorCard: React.FC<SensorCardProps> = ({
 
   return (
     <Badge
-      badgeContent={isAlert ? <WarningIcon sx={{ fontSize: 16, color: 'error.main' }} /> : 0}
+      badgeContent={isAlert ? <WarningIcon sx={{ fontSize: 16 }} /> : 0}
       color="error"
       invisible={!isAlert}
       sx={{ width: '100%', maxWidth: 350 }}
@@ -109,7 +112,7 @@ const SensorCard: React.FC<SensorCardProps> = ({
       <Box sx={{ width: '100%', display: 'flex', justifyContent: 'space-between', mb: 1 }}>
         <Typography variant="subtitle2">{title}</Typography>
         {deviceStatus !== undefined && (
-          <Switch checked={deviceStatus} color={deviceStatus ? 'success' : 'error'} />
+          <Switch checked={deviceStatus} color={deviceStatus ? 'success' : 'error'} inputProps={{ 'aria-label': `The device for ${title} is ${deviceStatus ? 'on' : 'off'}`, readOnly: true }} tabIndex={-1} />
         )}
       </Box>
 
@@ -130,7 +133,7 @@ const SensorCard: React.FC<SensorCardProps> = ({
               }),
             }}
           >
-            {`${Number(value).toFixed(2)} ${unit}`}
+            {typeof value === 'number' ? `${value.toFixed(digits)} ${unit}` : value}
           </Typography>
         ) : (
           <Box sx={{ py: 2 }}>
@@ -144,10 +147,10 @@ const SensorCard: React.FC<SensorCardProps> = ({
       {showThresholds && (
         <Box sx={{ display: 'flex', justifyContent: 'space-between', width: '100%', mb: 2 }}>
           <Typography variant="caption" color="text.secondary">
-            Min: {minThreshold} {unit}
+            Min: {limit(minThreshold)}
           </Typography>
           <Typography variant="caption" color="text.secondary">
-            Max: {maxThreshold} {unit}
+            Max: {limit(maxThreshold)}
           </Typography>
         </Box>
       )}

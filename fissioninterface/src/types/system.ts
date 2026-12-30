@@ -15,6 +15,10 @@ interface ESPSystemStatus {
   flash_chip_speed: number;
   fs_used: number;
   fs_total: number;
+  chip?: string;
+  board?: string;
+  version?: string;
+  reset_reason?: string;
 }
 
 export interface ESP32SystemStatus extends ESPSystemStatus {

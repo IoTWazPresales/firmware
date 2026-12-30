@@ -13,11 +13,8 @@ concurrency:
 
 jobs:
   web:
-    name: Web app (fissioninterface)
+    name: Web app
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: fissioninterface
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,22 +23,35 @@ jobs:
           cache: npm
           cache-dependency-path: fissioninterface/package-lock.json
       - run: npm ci
-      - name: Build
-        run: npm run build
-        env:
-          # Create React App fails the build on lint warnings when CI=true.
-          # The app currently has ~65 unused-variable/hook warnings; keep them
-          # visible in the log without failing. Remove once they are cleaned up.
-          CI: false
+        working-directory: fissioninterface
+      - run: npx tsc --noEmit
+        working-directory: fissioninterface
+      - name: Build and pack
+        run: python3 scripts/build_web.py
       - uses: actions/upload-artifact@v4
         with:
-          name: fissioninterface-build
-          path: fissioninterface/build
+          name: web-page
+          path: web/index.html.gz
           if-no-files-found: error
 
-  firmware:
-    name: Firmware (FireBeetle 2 ESP32-E)
+  tests:
+    name: Control program tests
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install platformio
+      - run: pio test -e native
+
+  firmware:
+    name: Firmware (${{ matrix.env }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [neurogrow_v19, firebeetle2, relay_firebeetle2, relay_olimex_evb, relay_olimex_c6]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -50,20 +60,68 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: |
-            ~/.cache/pip
             ~/.platformio/.cache
             ~/.platformio/packages
             ~/.platformio/platforms
-          key: ${{ runner.os }}-pio-${{ hashFiles('platformio.ini') }}
-          restore-keys: ${{ runner.os }}-pio-
-      - name: Install PlatformIO
-        run: pip install --upgrade platformio
-      - name: Build firmware
-        run: pio run -e dfrobot_firebeetle2_esp32e
+          key: ${{ runner.os }}-pio-${{ matrix.env }}-${{ hashFiles('platformio.ini') }}
+      - run: pip install platformio
+      - run: pio run -e ${{ matrix.env }}
       - uses: actions/upload-artifact@v4
         with:
-          name: firmware-dfrobot_firebeetle2_esp32e
+          name: ${{ matrix.env }}
           path: |
-            .pio/build/dfrobot_firebeetle2_esp32e/firmware.bin
-            .pio/build/dfrobot_firebeetle2_esp32e/firmware.elf
+            .pio/build/${{ matrix.env }}/factory.bin
+            .pio/build/${{ matrix.env }}/firmware.bin
+            .pio/build/${{ matrix.env }}/firmware.elf
           if-no-files-found: error
+
+  simulator:
+    name: Board simulator
+    runs-on: ubuntu-latest
+    env:
+      EMSDK_VERSION: 7.0.5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: fissioninterface/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Emscripten
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION" && "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+          echo "$RUNNER_TEMP/emsdk/upstream/emscripten" >> "$GITHUB_PATH"
+      - run: pip install platformio && pio pkg install -e native
+      - run: npm ci
+        working-directory: fissioninterface
+      - run: bash simulator/build.sh
+      - name: Use the board
+        run: node simulator/test.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: board-simulator
+          path: simulator/dist/index.html
+          if-no-files-found: error
+
+  emulator:
+    name: ESP32-S3 emulator
+    runs-on: ubuntu-latest
+    env:
+      QEMU_URL: https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20250817/qemu-xtensa-softmmu-esp_develop_9.2.2_20250817-x86_64-linux-gnu.tar.xz
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install the emulator
+        run: |
+          sudo apt-get update && sudo apt-get install -y libslirp0 libsdl2-2.0-0 libpixman-1-0
+          mkdir -p "$RUNNER_TEMP/qemu" && curl -fsSL "$QEMU_URL" | tar xJ -C "$RUNNER_TEMP/qemu"
+      - run: pip install platformio
+      - run: pio run -e qemu
+      - name: Boot the firmware and use its API
+        run: QEMU="$RUNNER_TEMP/qemu/qemu/bin/qemu-system-xtensa" python test/qemu/run.py

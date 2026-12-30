@@ -13,3 +13,5 @@ node_modules
 __pycache__
 *.pyc
 secrets.ini
+/simulator/dist
+/fissioninterface/build

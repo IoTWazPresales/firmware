@@ -1,7 +1,6 @@
 import React, { FC } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import {useState} from "react"
-import { ListItem, ListItemButton, ListItemIcon, ListItemText, SvgIconProps } from "@mui/material";
+import { Link, useLocation } from "react-router-dom";
+import { Badge, ListItem, ListItemButton, ListItemIcon, ListItemText, SvgIconProps } from "@mui/material";
 
 import { routeMatches } from "../../utils/route";
 import { useOptionalThemeMode } from "../../contexts/ThemeContext";
@@ -11,28 +10,21 @@ interface LayoutMenuItemProps {
   label: string;
   to: string;
   disabled?: boolean;
+  badge?: number;
 }
 
-const LayoutMenuItem: FC<LayoutMenuItemProps> = ({ icon: Icon, label, to, disabled }) => {
+const LayoutMenuItem: FC<LayoutMenuItemProps> = ({ icon: Icon, label, to, disabled, badge }) => {
   const { pathname } = useLocation();
-  const navigate = useNavigate();
   const themeContext = useOptionalThemeMode();
   const isDashboardTheme = themeContext?.themeMode === 'dashboard';
 
-  const [key, setKey] = useState(0);
-
-  const handleClick = () => {
-     console.log("Navigating to", to);
-  };
-
-  const isActive = routeMatches(to, pathname);
+  const isActive = routeMatches(to.toLowerCase(), pathname.toLowerCase());
 
   return (
     <ListItem disablePadding selected={isActive}>
       <ListItemButton 
         component={Link} 
         to={to} 
-        onClick={handleClick} 
         disabled={disabled}
         sx={{
           ...(isActive && isDashboardTheme && {
@@ -66,7 +58,7 @@ const LayoutMenuItem: FC<LayoutMenuItemProps> = ({ icon: Icon, label, to, disabl
         }}
       >
         <ListItemIcon>
-          <Icon />
+          <Badge badgeContent={badge} color="error"><Icon /></Badge>
         </ListItemIcon>
         <ListItemText>{label}</ListItemText>
       </ListItemButton>

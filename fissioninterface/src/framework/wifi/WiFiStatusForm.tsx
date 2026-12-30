@@ -10,7 +10,6 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import WiFiService from "../../api/wifi";
 
 
-import * as WiFiApi from "../../api/wifi";
 import { WiFiConnectionStatus, WiFiStatus } from "../../types";
 import { ButtonRow, FormLoader, SectionContent } from "../../components";
 import { useRest } from "../../utils";
@@ -81,6 +80,7 @@ const WiFiStatusForm: FC = () => {
     fetchWifiData();
   };
   useEffect(() => {
+    fetchWifiData();
     const wifiInterval = setInterval(fetchWifiData, 5000);
 
     return () => {

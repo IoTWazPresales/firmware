@@ -13,11 +13,7 @@ const ApplicationError: FC<ApplicationErrorProps> = ({ message }) => (
       elevation={10}
       sx={{
         textAlign: "center",
-        padding: "280px 0 40px 0",
-        backgroundImage: 'url("/app/icon.png")',
-        backgroundRepeat: "no-repeat",
-        backgroundPosition: "50% 40px",
-        backgroundSize: "200px auto",
+        padding: "40px 0",
         width: "100%",
         borderRadius: 0
       }}

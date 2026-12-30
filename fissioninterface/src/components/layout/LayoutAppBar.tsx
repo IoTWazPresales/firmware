@@ -18,41 +18,30 @@ import Brightness7Icon from '@mui/icons-material/Brightness7';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import { useThemeMode } from '../../contexts/ThemeContext';
 import ConnectionStatus from '../ConnectionStatus';
+import { useStore } from '../../lib/store';
 
 export const DRAWER_WIDTH = 280;
 
 interface LayoutAppBarProps {
   title: string;
   onToggleDrawer: () => void;
-  onConnect?: () => void;
-  onDisconnect?: () => void;
-  isConnected?: boolean;
+  onSignOut: () => void;
 }
 
 const LayoutAppBar: FC<LayoutAppBarProps> = ({
   title,
   onToggleDrawer,
-  onConnect,
-  onDisconnect,
-  isConnected = false,
+  onSignOut,
 }) => {
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const { themeMode, toggleTheme } = useThemeMode();
+  const { user, role } = useStore();
 
   const handleMenuOpen = (e: MouseEvent<HTMLElement>) => {
     setAnchorEl(e.currentTarget);
   };
   const handleMenuClose = () => {
     setAnchorEl(null);
-  };
-
-  const handleClickConnect = () => {
-    handleMenuClose();
-    onConnect && onConnect();
-  };
-  const handleClickDisconnect = () => {
-    handleMenuClose();
-    onDisconnect && onDisconnect();
   };
 
   const isDashboardTheme = themeMode === 'dashboard';
@@ -156,7 +145,7 @@ const LayoutAppBar: FC<LayoutAppBarProps> = ({
             transition: 'all 0.3s ease',
           }}
         >
-          {isConnected ? 'Connected' : 'Connect to App'}
+          {user}
         </Button>
 
         <Menu
@@ -164,21 +153,10 @@ const LayoutAppBar: FC<LayoutAppBarProps> = ({
           open={Boolean(anchorEl)}
           onClose={handleMenuClose}
         >
-          {!isConnected && onConnect && (
-            <MenuItem onClick={handleClickConnect}>
-              Connect to App
-            </MenuItem>
-          )}
-          {isConnected && (
-            <MenuItem disabled>
-              Connected
-            </MenuItem>
-          )}
-          {isConnected && onDisconnect && (
-            <MenuItem onClick={handleClickDisconnect}>
-              Disconnect
-            </MenuItem>
-          )}
+          <MenuItem disabled>Signed in as {user} ({role})</MenuItem>
+          {/* The Supabase link of the old firmware is not in the new one yet */}
+          <MenuItem disabled>Connect to App (not in this version yet)</MenuItem>
+          <MenuItem onClick={() => { handleMenuClose(); onSignOut(); }}>Sign out</MenuItem>
         </Menu>
       </Toolbar>
     </AppBar>

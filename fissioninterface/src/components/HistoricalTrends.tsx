@@ -1,25 +1,15 @@
-import { FC, useMemo } from 'react';
+import { FC } from 'react';
 import { Card, CardContent, Typography, Grid, Box, Divider } from '@mui/material';
 import { Sparklines, SparklinesLine, SparklinesSpots } from 'react-sparklines-typescript';
-import { SensorLogEntry } from '../api/SensorHistory';
+
+export interface Trend { id: string; label: string; unit: string; series: number[] }
 
 interface HistoricalTrendsProps {
-  logs: SensorLogEntry[];
+  trends: Trend[];
 }
 
-const METRICS: Array<{ key: keyof SensorLogEntry; label: string; unit: string }> = [
-  { key: 'temperature', label: 'Water Temp', unit: '°C' },
-  { key: 'airtemp', label: 'Air Temp', unit: '°C' },
-  { key: 'humidity', label: 'Humidity', unit: '%' },
-  { key: 'ph', label: 'pH', unit: '' },
-  { key: 'moisture', label: 'Soil Moisture', unit: '%' },
-  { key: 'tdsSens', label: 'TDS', unit: 'ppm' },
-];
-
-const HistoricalTrends: FC<HistoricalTrendsProps> = ({ logs }) => {
-  const recentLogs = useMemo(() => logs.slice(-48), [logs]);
-
-  if (!recentLogs.length) {
+const HistoricalTrends: FC<HistoricalTrendsProps> = ({ trends }) => {
+  if (!trends.some((t) => t.series.length)) {
     return (
       <Card elevation={3}>
         <CardContent>
@@ -27,7 +17,7 @@ const HistoricalTrends: FC<HistoricalTrendsProps> = ({ logs }) => {
             Historical Trends
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            No historical records available yet. Once the controller syncs with Supabase we’ll display rolling trends here.
+            No historical records available yet. The controller stores a value every 5 minutes and shows the last 24 hours here.
           </Typography>
         </CardContent>
       </Card>
@@ -41,11 +31,10 @@ const HistoricalTrends: FC<HistoricalTrendsProps> = ({ logs }) => {
           Historical Trends
         </Typography>
         <Grid container spacing={2}>
-          {METRICS.map(({ key, label, unit }) => {
-            const series = recentLogs.map((entry) => entry[key]).filter((v): v is number => typeof v === 'number');
+          {trends.map(({ id: key, label, unit, series }) => {
             if (!series.length) {
               return (
-                <Grid item xs={12} sm={6} md={4} key={key as string}>
+                <Grid item xs={12} sm={6} md={4} key={key}>
                   <Box sx={{ p: 2, borderRadius: 2, bgcolor: 'background.default', border: '1px solid rgba(255,255,255,0.05)' }}>
                     <Typography variant="subtitle2" gutterBottom>
                       {label}
@@ -63,7 +52,7 @@ const HistoricalTrends: FC<HistoricalTrendsProps> = ({ logs }) => {
             const trend = delta > 0 ? '↑' : delta < 0 ? '↓' : '→';
 
             return (
-              <Grid item xs={12} sm={6} md={4} key={key as string}>
+              <Grid item xs={12} sm={6} md={4} key={key}>
                 <Box sx={{ p: 2, borderRadius: 2, bgcolor: 'background.paper', border: '1px solid rgba(255,255,255,0.08)' }}>
                   <Typography variant="subtitle2">
                     {label}

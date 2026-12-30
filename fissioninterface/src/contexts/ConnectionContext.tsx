@@ -1,6 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, FC, ReactNode } from 'react';
-import axiosInstance from '../api/axiosInstance';
-import { API_CONFIG } from '../api/apiConfig';
+import { get } from '../lib/api';
 
 interface ConnectionContextType {
   isConnected: boolean;
@@ -31,8 +30,7 @@ export const ConnectionProvider: FC<ConnectionProviderProps> = ({ children }) =>
   const checkConnection = async () => {
     setIsChecking(true);
     try {
-      // Try to reach a lightweight endpoint (system status is usually fast)
-      await axiosInstance.get(API_CONFIG.SYSTEM.STATUS, { timeout: 3000 });
+      await get('hello');
       setIsConnected(true);
       setLastChecked(new Date());
     } catch (error: any) {
@@ -46,7 +44,7 @@ export const ConnectionProvider: FC<ConnectionProviderProps> = ({ children }) =>
   // Check connection on mount and periodically
   useEffect(() => {
     checkConnection();
-    const interval = setInterval(checkConnection, 30000); // Check every 30 seconds
+    const interval = setInterval(checkConnection, 10000);
     return () => clearInterval(interval);
   }, []);
 

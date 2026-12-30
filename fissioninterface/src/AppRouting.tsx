@@ -1,31 +1,19 @@
-import { FC, useContext, useEffect } from 'react';
+import { FC } from 'react';
 import { Navigate, Routes, Route, useLocation } from 'react-router-dom';
-import { useSnackbar, VariantType } from 'notistack';
-import  Dashboard  from '../src/project/Dashboard';
-import ControlPanel from '../src/project/ControlPanel'; 
-import Devices from '../src/project/Devices'; 
+import Dashboard from './project/Dashboard';
+import ControlPanel from './project/ControlPanel';
+import Devices from './project/Devices';
+import GrowAreas from './pages/GrowAreas';
+import AreaPage from './pages/AreaPage';
+import Rules from './pages/Rules';
+import Crops from './pages/Crops';
+import History from './pages/History';
+import Activity from './pages/Activity';
 import WiFiConnection from './framework/wifi/WiFiConnection';
 import AccessPoint from './framework/ap/AccessPoint';
 import NetworkTime from './framework/ntp/NetworkTime';
 import System from './framework/system/System';
-import { Outlet } from 'react-router-dom';
-import { Layout} from './components';
-
-interface SecurityRedirectProps {
-  message: string;
-  variant?: VariantType;
-  signOut?: boolean;
-}
-
-const RootRedirect: FC<SecurityRedirectProps> = ({ message, variant, signOut }) => {
-  
-  const { enqueueSnackbar } = useSnackbar();
-  useEffect(() => {
-  
-    enqueueSnackbar(message, { variant });
-  }, [message, variant,enqueueSnackbar]);
-  return (<Navigate to="/" />);
-};
+import { Layout } from './components';
 
 export const RemoveTrailingSlashes = () => {
   const location = useLocation();
@@ -39,28 +27,27 @@ export const RemoveTrailingSlashes = () => {
   );
 };
 
-const AppRouting: FC = () => {
-
-
-  return (
-      
-      <Layout>
-        <RemoveTrailingSlashes />
-      <Routes>
-      <Route path="/" element={<Navigate to="/Dashboard" />} />
-      <Route path="/Dashboard/*" element={<Dashboard />} />
-      <Route path="/Controlpanel/*" element={<ControlPanel />} />
-        <Route path="/wifi/*" element={<WiFiConnection />} />
-        <Route path="/ap/*" element={<AccessPoint />} />
-        <Route path="/ntp/*" element={<NetworkTime />} />
-        <Route path="/system/*" element={<System />} />
-        <Route path="/Devices/*" element={<Devices />} />
-        <Route path="/*" element={<Navigate to="/" />} />
-        <Route path="*" element={<Navigate to="/Dashboard" />} />
-      </Routes>
-      <Outlet />
-    </Layout>
-  );
-};
+const AppRouting: FC<{ onSignOut: () => void }> = ({ onSignOut }) => (
+  <Layout onSignOut={onSignOut}>
+    <RemoveTrailingSlashes />
+    <Routes>
+      <Route path="/" element={<Navigate to="/dashboard" />} />
+      <Route path="/dashboard/*" element={<Dashboard />} />
+      <Route path="/controlpanel/*" element={<ControlPanel />} />
+      <Route path="/areas" element={<GrowAreas />} />
+      <Route path="/areas/:id" element={<AreaPage />} />
+      <Route path="/automations" element={<Rules />} />
+      <Route path="/crops" element={<Crops />} />
+      <Route path="/history" element={<History />} />
+      <Route path="/activity" element={<Activity />} />
+      <Route path="/wifi/*" element={<WiFiConnection />} />
+      <Route path="/devices/*" element={<Devices />} />
+      <Route path="/ap/*" element={<AccessPoint />} />
+      <Route path="/ntp/*" element={<NetworkTime />} />
+      <Route path="/system/*" element={<System />} />
+      <Route path="*" element={<Navigate to="/dashboard" />} />
+    </Routes>
+  </Layout>
+);
 
 export default AppRouting;

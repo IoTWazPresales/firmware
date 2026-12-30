@@ -1,6 +1,7 @@
 import React, { FC, useState, useEffect } from 'react';
 import { ValidateFieldsError } from 'async-validator';
 import SystemService from "../../api/system";
+import { useSnackbar } from 'notistack';
 import { Button, Checkbox } from '@mui/material';
 import SaveIcon from '@mui/icons-material/Save';
 
@@ -10,6 +11,7 @@ import { validate, OTA_SETTINGS_VALIDATOR } from '../../validators';
 import { numberValue, updateValue } from '../../utils';
 
 const OTASettingsForm: FC = () => {
+  const { enqueueSnackbar } = useSnackbar();
   const [fieldErrors, setFieldErrors] = useState<ValidateFieldsError>();
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string>();
@@ -38,9 +40,9 @@ const OTASettingsForm: FC = () => {
       setSaving(true);
       await validate(OTA_SETTINGS_VALIDATOR, data);
       await SystemService.updateOTASettings(data);
+    enqueueSnackbar('OTA settings saved', { variant: 'success' });
     } catch (errors: any) {
-      setFieldErrors(errors);
-      console.error(errors);
+      if (errors instanceof Error) enqueueSnackbar(errors.message, { variant: 'error' }); else setFieldErrors(errors);
     } finally {
       setSaving(false);
     }
@@ -65,7 +67,7 @@ const OTASettingsForm: FC = () => {
               onChange={updateFormValue}
             />
           }
-          label="Enable OTA Updates?"
+          label="Enable OTA Updates? (from PlatformIO or the Arduino IDE)"
         />
         <ValidatedTextField
           fieldErrors={fieldErrors}

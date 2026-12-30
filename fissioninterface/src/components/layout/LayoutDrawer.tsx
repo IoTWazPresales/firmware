@@ -4,6 +4,7 @@ import { FC } from 'react';
 import { Box, Divider, Drawer, Toolbar, Typography } from '@mui/material';
 
 import LayoutMenu from './LayoutMenu';
+import logo from '../../media/logo';
 import { DRAWER_WIDTH } from './Layout';
 import { useOptionalThemeMode } from '../../contexts/ThemeContext';
 
@@ -52,7 +53,7 @@ const LayoutDrawer: FC<LayoutDrawerProps> = ({ mobileOpen, onClose }) => {
       >
         <img 
           style={{ height: 120, maxWidth: '80%', objectFit: 'contain' }} 
-          src="/media/FissionLogo_SkyBlue.svg" 
+          src={logo} 
           alt="Fission Logo" 
         />
       </Box>
@@ -77,7 +78,7 @@ const LayoutDrawer: FC<LayoutDrawerProps> = ({ mobileOpen, onClose }) => {
           '& .MuiDrawer-paper': { boxSizing: 'border-box', width: DRAWER_WIDTH },
         }}
       >
-        {drawer}
+        <Box onClick={onClose}>{drawer}</Box>
       </Drawer>
       <Drawer
         variant="permanent"

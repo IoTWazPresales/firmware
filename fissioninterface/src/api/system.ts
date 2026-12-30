@@ -1,71 +1,54 @@
-import { AxiosResponse } from 'axios';
-import { OTASettings, SystemStatus } from '../types/system';
-import { AXIOS, FileUploadConfig, uploadFile } from './endpoints';
-import { API_CONFIG } from './apiConfig';
+import { get, getToken, post } from '../lib/api';
+import { EspPlatform, OTASettings, SystemStatus } from '../types';
 
 class SystemService {
-    // Method to read system status
+    // The timeout is used while waiting for a restart
     public async readSystemStatus(timeout?: number): Promise<SystemStatus> {
-        try {
-            const response: AxiosResponse<SystemStatus> = await AXIOS.get(API_CONFIG.SYSTEM.STATUS, { timeout });
-            return response.data;
-        } catch (error) {
-            console.error('Error reading system status:', error);
-            throw error;
-        }
+        const ask = get('state');
+        const s = (await (timeout ? Promise.race([ask, new Promise<never>((_, no) => setTimeout(() => no(new Error('No answer')), timeout))]) : ask)).system ?? {};
+        return {
+            esp_platform: EspPlatform.ESP32, chip: s.chip, board: s.board, version: s.version, reset_reason: s.resetReason,
+            sdk_version: s.sdk ?? '', cpu_freq_mhz: s.cpuMhz ?? 0, free_heap: s.freeHeap ?? 0, max_alloc_heap: s.maxAlloc ?? 0,
+            psram_size: s.psram ?? 0, free_psram: s.freePsram ?? 0, sketch_size: s.sketchSize ?? 0, free_sketch_space: s.sketchFree ?? 0,
+            flash_chip_size: s.flashSize ?? 0, flash_chip_speed: s.flashSpeed ?? 0, fs_used: s.storage?.used ?? 0, fs_total: s.storage?.total ?? 0,
+        };
     }
 
-    // Method to restart system
     public async restart(): Promise<void> {
-        try {
-            await AXIOS.post(API_CONFIG.SYSTEM.RESTART);
-        } catch (error) {
-            console.error('Error restarting system:', error);
-            throw error;
-        }
+        await post('restart');
     }
 
-    // Method to perform factory reset
     public async factoryReset(): Promise<void> {
-        try {
-            await AXIOS.post(API_CONFIG.SYSTEM.FACTORY_RESET);
-        } catch (error) {
-            console.error('Error performing factory reset:', error);
-            throw error;
-        }
+        await post('factory-reset', { confirm: 'erase' });
     }
 
-    // Method to read OTA settings
     public async readOTASettings(): Promise<OTASettings> {
-        try {
-            const response: AxiosResponse<OTASettings> = await AXIOS.get(API_CONFIG.SYSTEM.OTA_SETTINGS);
-            return response.data;
-        } catch (error) {
-            console.error('Error reading OTA settings:', error);
-            throw error;
-        }
+        return get('ota');
     }
 
-    // Method to update OTA settings
-    public async updateOTASettings(otaSettings: OTASettings): Promise<OTASettings> {
-        try {
-            const response: AxiosResponse<OTASettings> = await AXIOS.post(API_CONFIG.SYSTEM.OTA_SETTINGS, otaSettings);
-            return response.data;
-        } catch (error) {
-            console.error('Error updating OTA settings:', error);
-            throw error;
-        }
+    public async updateOTASettings(o: OTASettings): Promise<OTASettings> {
+        return post('ota', o);
     }
 
-    // Method to upload firmware
-    public async uploadFirmware(file: File, config?: FileUploadConfig): Promise<void> {
-        try {
-            await uploadFile(API_CONFIG.SYSTEM.UPLOAD_FIRMWARE, file, config);
-        } catch (error) {
-            console.error('Error uploading firmware:', error);
-            throw error;
-        }
+    public uploadFirmware(file: File, onProgress: (percent: number) => void): Promise<void> {
+        if (window.neurogrowTransport) return Promise.reject(new Error("The board simulator already runs the newest firmware. Uploading works on a real board."));
+        return new Promise((resolve, reject) => {
+            const x = new XMLHttpRequest();
+            x.open('POST', '/api/v1/firmware');
+            x.setRequestHeader('Authorization', 'Bearer ' + getToken());
+            x.setRequestHeader('Content-Type', 'application/octet-stream');
+            x.upload.onprogress = (e) => onProgress((e.loaded / e.total) * 100);
+            x.onerror = () => reject(new Error('The connection broke. The old version is still running.'));
+            x.onload = () => {
+                let error = '';
+                try { error = JSON.parse(x.responseText).error; } catch { /* no text */ }
+                x.status === 200 ? resolve() : reject(new Error(error || 'The update was refused.'));
+            };
+            x.send(file);
+        });
     }
 }
 
-export default new SystemService();
+const systemService = new SystemService();
+
+export default systemService;

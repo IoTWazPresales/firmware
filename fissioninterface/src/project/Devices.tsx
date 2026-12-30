@@ -1,9 +1,8 @@
 // src/components/Devices.tsx
 
-import React, { FC, useCallback, useEffect, useState } from 'react';
+import React, { FC, ReactNode, useCallback, useEffect, useState } from 'react';
 import '../App.css';
-import { SnackbarProvider, useSnackbar } from 'notistack';
-import CustomTheme from '../CustomTheme';
+import { useSnackbar } from 'notistack';
 import {
   Table, TableBody, TableCell, TableContainer,
   TableHead, TableRow, Paper, Select, MenuItem,
@@ -13,215 +12,238 @@ import {
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import AddIcon from '@mui/icons-material/Add';
-import SensorWizard from '../components/SensorWizard';
+import SensorWizard, { WizardStart } from '../components/SensorWizard';
+import { DriverEditor } from '../components/DriverEditor';
+import { SensorSettings, STATUS } from '../components/SensorSettings';
+import { isWireless } from '../components/ConnFields';
+import { del, get, post } from '../lib/api';
+import { useAction, useStore } from '../lib/store';
+import { BUS, qValue } from '../lib/format';
+import { Conn, Driver, Found, Place, Scan, Sensor } from '../lib/types';
 
-import {
-  fetchScannedDevices,
-  triggerScan,
-  ScanResults,
-  DigitalPin,
-  AnalogPin,
-} from '../api/DeviceScannerService';
+const PIN_BUSES = ['analog', 'digital', 'pulse', 'onewire', 'dht'];
+const hex = (a?: number) => '0x' + (a ?? 0).toString(16).toUpperCase();
 
-import {
-  fetchSensorAssignments,
-  saveAllSensorAssignments,
-  resetSensorAssignments,
-} from '../api/DeviceConfigService';
-import DriverPackageService, { DriverPackageSummary } from '../api/DriverPackageService';
-
-const ANALOG_PORTS = [
-  { label: "J1", pin: 36, key: "A0" },
-  { label: "J2", pin: 39, key: "A1" },
-  { label: "J3", pin: 34, key: "A2" },
-  { label: "J4", pin: 35, key: "A3" },
-];
-
-const DIGITAL_PORTS = [
-  { label: "J5",  pin: 25, key: "D2"  },
-  { label: "J6",  pin: 26, key: "D3"  },
-  { label: "J7",  pin:  0, key: "D5"  },
-  { label: "J8",  pin: 14, key: "D6"  },
-  { label: "J9",  pin: 13, key: "D7"  },
-  { label: "J10", pin:  2, key: "D9"  },
-  { label: "J11", pin:  4, key: "D12" },
-  { label: "J12", pin: 12, key: "D13" },
-];
-
-const I2C_PORTS = [
-  { label: 'J1', key: 'J1' },
-  { label: 'J2', key: 'J2' },
-  { label: 'J3', key: 'J3' },
-  { label: 'J4', key: 'J4' },
-];
-
-const SENSOR_TYPES = [
-  { value: '',                label: 'None' },
-  { value: 'airTempHumidity', label: 'DHT11 (Air Temp & Humidity)' },
-  { value: 'soilMoisture',    label: 'Soil Moisture' },
-  { value: 'ph',              label: 'pH Sensor' },
-  { value: 'tds',             label: 'TDS Sensor' },
-  { value: 'temperature',     label: 'DS18B20 Temp' },
-  { value: 'npk',             label: 'NPK Sensor' },
-  { value: 'airQuality',      label: 'ENS160 Air Quality' },
-  { value: 'spectral',        label: 'AS7341 Spectral' },
-  { value: 'rtc',             label: 'DS3231 RTC' },
-];
+interface Port { key: string; label: string; pin: string; buses: string[]; port: number }
+interface Row { key: string; port: Port; sensor?: Sensor; found?: Found }
 
 const Devices: FC = () => {
   const { enqueueSnackbar } = useSnackbar();
-  const [scan, setScan] = useState<ScanResults>({
-    i2cDevices: [], digitalPins: [], analogPins: []
-  });
-  const [assignments, setAssignments] = useState<Record<string,string>>(() => {
-    const init: Record<string,string> = {};
-    I2C_PORTS.forEach(p => { init[p.key] = ''; });
-    return init;
-  });
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [packages, setPackages] = useState<DriverPackageSummary[]>([]);
-  const [packageBusy, setPackageBusy] = useState(false);
+  const { state, drivers, role, reloadLibrary } = useStore();
+  const { run, busy } = useAction();
+  const [scan, setScan] = useState<Scan | null>(null);
+  // Sensor types picked in the table and not saved yet, by row
+  const [assignments, setAssignments] = useState<Record<string, string>>({});
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [searchFilter, setSearchFilter] = useState<string>('');
-  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizard, setWizard] = useState<WizardStart | null>(null);
+  const [editor, setEditor] = useState<Partial<Driver> | null>(null);
+  const [settings, setSettings] = useState<Sensor | null>(null);
+  const can = role !== 'viewer';
+  const scanning = !!scan?.running;
+  const loading = busy || scanning;
 
-  // load saved assignments once
-  useEffect(() => {
-    (async () => {
-      try {
-        const saved = await fetchSensorAssignments();
-        setAssignments(prev => ({ ...prev, ...saved }));
-      } catch {
-        enqueueSnackbar('Could not load saved assignments.', { variant: 'warning' });
-      }
-    })();
-  }, [enqueueSnackbar]);
-
-  // keep assignment keys in sync
-  useEffect(() => {
-    setAssignments(prev => {
-      const upd = { ...prev };
-      scan.digitalPins.forEach((p: DigitalPin) => {
-        if (!(p.key in upd)) upd[p.key] = '';
-      });
-      scan.analogPins.forEach((p: AnalogPin) => {
-        if (!(p.key in upd)) upd[p.key] = '';
-      });
-      return upd;
-    });
-  }, [scan.digitalPins, scan.analogPins]);
-
-  // just fetch the *last* scan (fast)
   const doScan = useCallback(async () => {
-    setLoading(true);
     try {
-      const data = await fetchScannedDevices();
-      setScan(data);
-      setError(null);
+      setScan(await get<Scan>('scan'));
     } catch {
-      setError('Could not fetch scan results.');
-      enqueueSnackbar('Failed to fetch devices.', { variant: 'error' });
-    } finally {
-      setLoading(false);
+      /* the bar at the top says that the controller does not answer */
     }
-  }, [enqueueSnackbar]);
+  }, []);
 
-  // POST + fetch for manual “Scan Now”
+  // on mount & every 10s read the last scan, more often while one is running
+  useEffect(() => {
+    doScan();
+    const iv = setInterval(doScan, scanning ? 1000 : 10000);
+    return () => clearInterval(iv);
+  }, [doScan, scanning]);
+
   const handleTrigger = async () => {
-    setLoading(true);
-    try {
-      await triggerScan();
-      const data = await fetchScannedDevices();
-      setScan(data);
-      enqueueSnackbar('Scan complete!', { variant: 'success' });
-    } catch {
-      enqueueSnackbar('Scan failed.', { variant: 'error' });
-    } finally {
-      setLoading(false);
-    }
+    if (await run(() => post('scan'))) setScan((old) => ({ ...(old ?? { note: '', finished: 0, i2c: 0, modbus: 0, ports: 0, found: [] }), running: true }));
   };
+
+  const ports = (count: number, places: Place[] | undefined, buses: string[], name: string): Port[] =>
+    Array.from({ length: count }, (_, i) => ({ key: `${buses[0]}${i}`, label: places?.[i]?.plug || `${name} ${i + 1}`, pin: places?.[i]?.pin || '--', buses, port: i }));
+  const { board } = state;
+  const sections = [
+    { title: '', ports: ports(board.ports, board.portPlaces, PIN_BUSES, 'Sensor port') },
+    { title: 'RS-485 Bus Connections', ports: ports(board.modbus, board.modbusPlaces, ['modbus'], 'RS-485 bus') },
+    { title: 'I²C Bus Connections', ports: ports(board.i2c, board.i2cPlaces, ['i2c'], 'I²C port') },
+  ];
+
+  // One line for every sensor on a port, one for everything found there without a type, or one empty line
+  const rowsOf = (port: Port): Row[] => {
+    const on = (bus: string, conn: Conn) => port.buses.includes(bus) && (conn.port ?? 0) === port.port;
+    const sensors = state.sensors.filter((s) => on(s.bus, s.conn));
+    const found = (scan?.found ?? []).filter((f) => on(f.bus, f.conn) && !sensors.some((s) => s.bus === f.bus && (PIN_BUSES.includes(f.bus) ? (s.conn.rom ?? '') === (f.conn.rom ?? '') : s.conn.addr === f.conn.addr)));
+    const rows: Row[] = [
+      ...sensors.map((sensor) => ({ key: 's:' + sensor.id, port, sensor })),
+      ...found.map((f) => ({ key: `f:${f.bus}:${port.port}:${f.conn.addr ?? ''}:${f.conn.rom ?? ''}`, port, found: f })),
+    ];
+    return rows.length ? rows : [{ key: 'e:' + port.key, port }];
+  };
+  const typeOf = (row: Row) => assignments[row.key] ?? row.sensor?.driver ?? '';
+  const matches = (row: Row) => {
+    const filter = searchFilter.toLowerCase();
+    return !filter || [row.port.label, row.port.pin, row.sensor?.name, row.sensor?.driverName, row.found?.name, drivers.find((d) => d.id === typeOf(row))?.name].some((x) => x?.toLowerCase().includes(filter));
+  };
+  const allRows = sections.flatMap((s) => s.ports.flatMap(rowsOf));
+  const changed = allRows.filter((row) => assignments[row.key] !== undefined && assignments[row.key] !== (row.sensor?.driver ?? ''));
+
+  const handleChange = (key: string, type: string) =>
+    setAssignments((prev) => ({ ...prev, [key]: type }));
 
   // save all assignments
   const handleSaveAll = async () => {
-    try {
-      await saveAllSensorAssignments(assignments);
-      enqueueSnackbar('All assignments saved!', { variant: 'success' });
-    } catch {
-      enqueueSnackbar('Failed to save assignments.', { variant: 'error' });
-    }
+    const left = { ...assignments };
+    await run(async () => {
+      for (const row of changed) {
+        const type = assignments[row.key];
+        const driver = drivers.find((d) => d.id === type);
+        if (row.sensor) await del('sensors/' + row.sensor.id);
+        if (driver) {
+          const conn: Conn = row.found?.conn ?? { port: row.port.port, ...(row.sensor?.bus === driver.bus ? row.sensor.conn : driver.addresses?.length ? { addr: driver.addresses[0] } : {}) };
+          await post('sensors', { name: driver.name.slice(0, 34), driver: type, conn, area: row.sensor?.area ?? (state.areas.length === 1 ? state.areas[0].id : '') });
+        }
+        delete left[row.key];
+      }
+    }, 'All assignments saved!');
+    setAssignments(left);
+    doScan();
   };
 
   // reset config
   const handleReset = async () => {
     setResetConfirmOpen(false);
-    setLoading(true);
-    try {
-      await resetSensorAssignments();
-      // wipe out all except I²C
-      setAssignments(() => {
-        const init: Record<string,string> = {};
-        I2C_PORTS.forEach(p => { init[p.key] = ''; });
-        return init;
-      });
-      enqueueSnackbar('Configuration reset!', { variant: 'info' });
-    } catch (e: any) {
-      enqueueSnackbar(`Reset failed: ${e.message}`, { variant: 'error' });
-    } finally {
-      setLoading(false);
-    }
+    setAssignments({});
+    await run(async () => {
+      for (const s of state.sensors.filter((x) => !isWireless(x.bus))) await del('sensors/' + s.id);
+    }, 'Configuration reset!');
+    doScan();
   };
-
-  const refreshPackages = useCallback(async () => {
-    try {
-      const list = await DriverPackageService.listPackages();
-      setPackages(list);
-    } catch (e) {
-      console.error(e);
-      enqueueSnackbar('Failed to load driver packages', { variant: 'warning' });
-    }
-  }, [enqueueSnackbar]);
 
   const handlePackageUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    if (!event.target.files || event.target.files.length === 0) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    let driver: any;
+    try {
+      driver = JSON.parse(await file.text());
+    } catch {
+      enqueueSnackbar('Upload failed: this file is not JSON', { variant: 'error' });
       return;
     }
-    const file = event.target.files[0];
-    setPackageBusy(true);
-    try {
-      await DriverPackageService.uploadPackage(file);
-      enqueueSnackbar('Driver package uploaded', { variant: 'success' });
-      await refreshPackages();
-    } catch (e: any) {
-      enqueueSnackbar(`Upload failed: ${e?.message ?? 'unknown error'}`, { variant: 'error' });
-    } finally {
-      event.target.value = '';
-      setPackageBusy(false);
-    }
+    await run(async () => {
+      for (const d of Array.isArray(driver) ? driver : [driver]) await post('drivers', d);
+      await reloadLibrary();
+    }, 'Driver package uploaded');
   };
 
-  // on mount & every 30s poll the last scan
-  useEffect(() => {
-    doScan();
-    const iv = setInterval(doScan, 30000);
-    return () => clearInterval(iv);
-  }, [doScan]);
+  const reading = (s: Sensor) => s.values.filter((v) => v.value !== null).slice(0, 4).map((v) => `${v.label} ${qValue(v.quantity, v.value)} ${v.unit}`.trim()).join(', ');
+  const statusChip = (s: Sensor): ReactNode => (
+    <Tooltip title={s.error ?? ''}>
+      <Chip
+        label={STATUS[s.status]}
+        color={s.status === 'ok' ? 'success' : s.status === 'unsteady' ? 'warning' : s.status === 'lost' || s.status === 'error' ? 'error' : 'default'}
+        size="small"
+        variant={s.status === 'ok' ? 'filled' : 'outlined'}
+      />
+    </Tooltip>
+  );
+  const sectionRow = (title: string) => (
+    <TableRow key={title}>
+      <TableCell
+        colSpan={4}
+        sx={{
+          backgroundColor: 'primary.dark',
+          color: 'primary.contrastText',
+          fontWeight: 'bold',
+          py: 1.5,
+          fontSize: '0.95rem',
+          letterSpacing: 0.5,
+        }}
+      >
+        {title}
+      </TableCell>
+    </TableRow>
+  );
+  const under = (s: Sensor) => (
+    <Box display="flex" alignItems="center" justifyContent="space-between" gap={1}>
+      <Typography variant="caption" color="text.secondary">
+        {s.name}{s.area ? ` in ${state.areas.find((a) => a.id === s.area)?.name}` : ', no grow area yet'}
+      </Typography>
+      {can && <Button size="small" onClick={() => setSettings(s)}>Settings</Button>}
+    </Box>
+  );
 
-  useEffect(() => {
-    refreshPackages();
-  }, [refreshPackages]);
-
-  const handleChange = (key: string, type: string) =>
-    setAssignments(prev => ({ ...prev, [key]: type }));
-
-  const handleWizardComplete = (assignment: { port: string; sensorType: string }) => {
-    setAssignments(prev => ({ ...prev, [assignment.port]: assignment.sensorType }));
-    enqueueSnackbar('Sensor added successfully!', { variant: 'success' });
+  const renderRow = (row: Row, first: boolean) => {
+    const { port, sensor, found } = row;
+    const pinPort = port.buses.length > 1;
+    // A probe or switch cannot introduce itself, so its type can always be picked. The buses can tell what is there.
+    const open = pinPort || !!sensor || !!found;
+    const options = drivers.filter((d) => port.buses.includes(d.bus) && (!found || pinPort || !found.drivers.length || found.drivers.includes(d.id)));
+    const type = typeOf(row);
+    return (
+      <TableRow
+        key={row.key}
+        sx={{
+          opacity: open ? 1 : 0.5,
+          '&:hover': { backgroundColor: 'action.hover' },
+          transition: 'background-color 0.2s',
+        }}
+      >
+        <TableCell sx={{ fontWeight: 500, whiteSpace: 'nowrap', borderLeft: 3, borderLeftColor: changed.includes(row) ? 'warning.main' : 'transparent' }}>{first ? port.label : ''}</TableCell>
+        <TableCell sx={{ fontFamily: 'monospace', color: 'text.secondary' }}>
+          {first && port.pin}
+          {port.buses[0] === 'i2c' && (sensor || found) && <div>{hex((sensor ?? found)!.conn.addr)}</div>}
+          {port.buses[0] === 'modbus' && (sensor || found) && <div>address {(sensor ?? found)!.conn.addr}</div>}
+        </TableCell>
+        <TableCell>
+          {sensor ? statusChip(sensor) : (
+            <Chip
+              label={found ? 'Detected' : 'Not Detected'}
+              color={found ? 'success' : 'default'}
+              size="small"
+              variant={found ? 'filled' : 'outlined'}
+            />
+          )}
+          <Typography variant="caption" component="div" color="text.secondary" sx={{ mt: 0.5 }}>
+            {sensor ? reading(sensor) || (sensor.status !== 'ok' ? sensor.error : '') : found ? found.name || (found.drivers.length ? '' : 'Unknown sensor') : ''}
+          </Typography>
+        </TableCell>
+        <TableCell>
+          <Select
+            value={options.some((d) => d.id === type) ? type : ''}
+            onChange={(e) => handleChange(row.key, e.target.value)}
+            disabled={!open || !can || loading}
+            displayEmpty
+            fullWidth
+            size="small"
+            inputProps={{ 'aria-label': `Sensor type on ${port.label}` }}
+          >
+            <MenuItem value="">None</MenuItem>
+            {options.map((d) => (
+              <MenuItem key={d.id} value={d.id}>
+                {d.name}{pinPort && !d.name.endsWith(')') ? ` (${BUS[d.bus].replace(' on a sensor port', '').replace(' sensor port', '')})` : ''}
+              </MenuItem>
+            ))}
+          </Select>
+          {sensor && under(sensor)}
+          {found && !found.drivers.length && can && (
+            <Button size="small" onClick={() => setEditor({ name: found.name, bus: found.bus, values: [], addresses: found.conn.addr ? [found.conn.addr] : undefined, baud: found.conn.baud, _conn: found.conn } as any)}>
+              Create a driver for it
+            </Button>
+          )}
+        </TableCell>
+      </TableRow>
+    );
   };
+
+  const wireless = state.sensors.filter((s) => isWireless(s.bus) && (!searchFilter || (s.name + s.driverName + s.conn.dev + BUS[s.bus]).toLowerCase().includes(searchFilter.toLowerCase())));
+  const own = drivers.filter((d) => !d.builtin);
 
   return (
-    <CustomTheme>
-      <SnackbarProvider maxSnack={3} anchorOrigin={{ vertical:'bottom', horizontal:'left' }}>
+    <>
         <Box sx={{ m:2, overflowX:'auto' }}>
         <Box sx={{ display:'flex', justifyContent:'space-between', mb:2, gap:1, flexWrap: 'wrap', alignItems: 'center' }}>
           <TextField
@@ -240,33 +262,27 @@ const Devices: FC = () => {
           />
           <Box sx={{ display:'flex', gap:1, flexWrap: 'wrap' }}>
             <Tooltip title="Add a new sensor using the setup wizard">
-              <Button variant="contained" color="primary" onClick={() => setWizardOpen(true)} startIcon={<AddIcon />}>
+              <Button variant="contained" color="primary" onClick={() => setWizard({})} disabled={!can} startIcon={<AddIcon />}>
                 Add Sensor
               </Button>
             </Tooltip>
             <Tooltip title="Scan for connected sensors on all ports">
-              <Button variant="outlined" onClick={handleTrigger} disabled={loading}>
+              <Button variant="outlined" onClick={handleTrigger} disabled={loading || !can}>
                 Scan Now
               </Button>
             </Tooltip>
             <Tooltip title="Save all sensor assignments to device">
-              <Button variant="contained" onClick={handleSaveAll} disabled={loading}>
-                Save All
+              <Button variant="contained" onClick={handleSaveAll} disabled={loading || !changed.length}>
+                Save All{changed.length ? ` (${changed.length})` : ''}
               </Button>
             </Tooltip>
             <Tooltip title="Reset all sensor assignments">
-              <Button variant="outlined" color="error" onClick={() => setResetConfirmOpen(true)} disabled={loading}>
+              <Button variant="outlined" color="error" onClick={() => setResetConfirmOpen(true)} disabled={loading || !can}>
                 Reset
               </Button>
             </Tooltip>
           </Box>
         </Box>
-
-        {error && (
-          <Paper sx={{ p: 2, mb: 2, backgroundColor: 'error.light', color: 'error.contrastText' }}>
-            <Typography color="inherit" align="center">{error}</Typography>
-          </Paper>
-        )}
 
         <TableContainer 
           component={Paper} 
@@ -286,202 +302,81 @@ const Devices: FC = () => {
               </TableRow>
             </TableHead>
             <TableBody>
-              {/* Analog JST ports */}
-              {ANALOG_PORTS.filter(({ label, key }) => {
-                if (!searchFilter) return true;
-                const filter = searchFilter.toLowerCase();
-                const assignment = assignments[key] || '';
-                return label.toLowerCase().includes(filter) || 
-                       key.toLowerCase().includes(filter) ||
-                       assignment.toLowerCase().includes(filter);
-              }).map(({ label, pin, key }) => {
-                const entry = scan.analogPins.find(p => p.pin === pin);
-                const detected = entry?.detected ?? false;
-                return (
-                  <TableRow 
-                    key={key} 
-                    sx={{ 
-                      opacity: detected ? 1 : 0.5,
-                      '&:hover': { backgroundColor: 'action.hover' },
-                      transition: 'background-color 0.2s',
-                    }}
-                  >
-                    <TableCell sx={{ fontWeight: 500 }}>{label}</TableCell>
-                    <TableCell sx={{ fontFamily: 'monospace', color: 'text.secondary' }}>{pin}</TableCell>
-                    <TableCell>
-                      <Chip 
-                        label={detected ? 'Detected' : 'Not Detected'}
-                        color={detected ? 'success' : 'default'}
-                        size="small"
-                        variant={detected ? 'filled' : 'outlined'}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Select
-                        value={assignments[key] || ''}
-                        onChange={e => handleChange(key, e.target.value as string)}
-                        disabled={!detected}
-                        fullWidth
-                        size="small"
-                      >
-                        {SENSOR_TYPES.map(t => (
-                          <MenuItem key={t.value} value={t.value}>
-                            {t.label}
-                          </MenuItem>
-                        ))}
-                      </Select>
-                    </TableCell>
-                  </TableRow>
-                );
+              {sections.map((section) => {
+                const rows = section.ports.flatMap((port) => rowsOf(port).filter(matches).map((row, i) => renderRow(row, i === 0)));
+                return rows.length ? [section.title && sectionRow(section.title), ...rows] : null;
               })}
-
-              {/* Digital JST ports */}
-              {DIGITAL_PORTS.filter(({ label, key }) => {
-                if (!searchFilter) return true;
-                const filter = searchFilter.toLowerCase();
-                const assignment = assignments[key] || '';
-                return label.toLowerCase().includes(filter) || 
-                       key.toLowerCase().includes(filter) ||
-                       assignment.toLowerCase().includes(filter);
-              }).map(({ label, pin, key }) => {
-                const entry = scan.digitalPins.find(p => p.pin === pin);
-                const detected = entry?.detected ?? false;
-                return (
-                  <TableRow 
-                    key={key} 
-                    sx={{ 
-                      opacity: detected ? 1 : 0.5,
-                      '&:hover': { backgroundColor: 'action.hover' },
-                      transition: 'background-color 0.2s',
-                    }}
-                  >
-                    <TableCell sx={{ fontWeight: 500 }}>{label}</TableCell>
-                    <TableCell sx={{ fontFamily: 'monospace', color: 'text.secondary' }}>{pin}</TableCell>
-                    <TableCell>
-                      <Chip 
-                        label={detected ? 'Detected' : 'Not Detected'}
-                        color={detected ? 'success' : 'default'}
-                        size="small"
-                        variant={detected ? 'filled' : 'outlined'}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Select
-                        value={assignments[key] || ''}
-                        onChange={e => handleChange(key, e.target.value as string)}
-                        disabled={!detected}
-                        fullWidth
-                        size="small"
-                      >
-                        {SENSOR_TYPES.map(t => (
-                          <MenuItem key={t.value} value={t.value}>
-                            {t.label}
-                          </MenuItem>
-                        ))}
-                      </Select>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-
-              {/* I²C sockets */}
-              <TableRow>
-                <TableCell 
-                  colSpan={4}
-                  sx={{ 
-                    backgroundColor: 'primary.dark', 
-                    color: 'primary.contrastText',
-                    fontWeight: 'bold', 
-                    py: 1.5,
-                    fontSize: '0.95rem',
-                    letterSpacing: 0.5,
-                  }}
-                >
-                  I²C Bus Connections
-                </TableCell>
-              </TableRow>
-              {I2C_PORTS.filter(({ label, key }) => {
-                if (!searchFilter) return true;
-                const filter = searchFilter.toLowerCase();
-                const assignment = assignments[key] || '';
-                return label.toLowerCase().includes(filter) || 
-                       key.toLowerCase().includes(filter) ||
-                       assignment.toLowerCase().includes(filter);
-              }).map(({label, key}, idx) => {
-                const detected = scan.i2cDevices.length > idx;
-                return (
-                  <TableRow 
-                    key={key}
-                    sx={{ 
-                      '&:hover': { backgroundColor: 'action.hover' },
-                      transition: 'background-color 0.2s',
-                    }}
-                  >
-                    <TableCell sx={{ fontWeight: 500 }}>{label}</TableCell>
-                    <TableCell sx={{ fontFamily: 'monospace', color: 'text.secondary' }}>
-                      {detected ? scan.i2cDevices[idx] : '--'}
-                    </TableCell>
-                    <TableCell>
-                      <Chip
-                        label={detected ? 'Detected' : 'Not Detected'}
-                        color={detected ? 'success' : 'default'}
-                        size="small"
-                        variant={detected ? 'filled' : 'outlined'}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Select
-                        value={assignments[key] || ''}
-                        onChange={e => handleChange(key, e.target.value as string)}
-                        disabled={!detected}
-                        fullWidth
-                        size="small"
-                      >
-                        {SENSOR_TYPES.map(t => (
-                          <MenuItem key={t.value} value={t.value}>
-                            {t.label}
-                          </MenuItem>
-                        ))}
-                      </Select>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
+              {(wireless.length > 0 || !searchFilter) && sectionRow('Wireless Sensors')}
+              {!state.sensors.some((s) => isWireless(s.bus)) && !searchFilter && (
+                <TableRow>
+                  <TableCell colSpan={4}>
+                    <Typography variant="body2" color="text.secondary">None yet. Click "Add Sensor" for LoRaWAN, Bluetooth and Wi-Fi sensors.</Typography>
+                  </TableCell>
+                </TableRow>
+              )}
+              {wireless.map((s) => (
+                <TableRow key={s.id} sx={{ '&:hover': { backgroundColor: 'action.hover' } }}>
+                  <TableCell sx={{ fontWeight: 500 }}>{BUS[s.bus]}</TableCell>
+                  <TableCell sx={{ fontFamily: 'monospace', color: 'text.secondary', wordBreak: 'break-all' }}>{s.conn.dev}</TableCell>
+                  <TableCell>
+                    {statusChip(s)}
+                    <Typography variant="caption" component="div" color="text.secondary" sx={{ mt: 0.5 }}>
+                      {[reading(s), s.rssi ? `${s.rssi} dBm` : ''].filter(Boolean).join(', ')}
+                    </Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Typography variant="body2">{s.driverName}</Typography>
+                    {under(s)}
+                  </TableCell>
+                </TableRow>
+              ))}
             </TableBody>
           </Table>
         </TableContainer>
 
-        {loading && (
+        {scanning && (
           <Typography align="center" sx={{ mt:2 }}>
-            Scanning…
+            Scanning… {scan?.note}
           </Typography>
         )}
 
         <Paper sx={{ mt:4, p:2 }}>
           <Box sx={{ display:'flex', justifyContent:'space-between', alignItems:'center', mb:2 }}>
             <Typography variant="h6">Driver Packages</Typography>
+            <Box sx={{ display:'flex', gap:1, flexWrap:'wrap' }}>
+            <Tooltip title="Describe a sensor from its datasheet, no new firmware needed">
+              <Button variant="outlined" onClick={() => setEditor({})} disabled={!can}>
+                Create Driver
+              </Button>
+            </Tooltip>
             <Tooltip title="Upload a driver package JSON file to install new sensor drivers">
-              <Button component="label" variant="contained" disabled={packageBusy}>
+              <Button component="label" variant="contained" disabled={busy || !can}>
                 Upload Package
                 <input type="file" hidden accept=".json" onChange={handlePackageUpload} />
               </Button>
             </Tooltip>
+            </Box>
           </Box>
-          {packages.length === 0 ? (
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            {drivers.length - own.length} sensor types are built in. If yours is missing, create or upload a driver for it here.
+          </Typography>
+          {own.length === 0 ? (
             <Typography color="text.secondary">No packages installed yet.</Typography>
           ) : (
             <Table size="small">
               <TableHead>
                 <TableRow>
                   <TableCell>Name</TableCell>
-                  <TableCell align="right">Size (bytes)</TableCell>
+                  <TableCell>Connection</TableCell>
+                  <TableCell align="right" />
                 </TableRow>
               </TableHead>
               <TableBody>
-                {packages.map((pkg) => (
-                  <TableRow key={pkg.name}>
+                {own.map((pkg) => (
+                  <TableRow key={pkg.id}>
                     <TableCell>{pkg.name}</TableCell>
-                    <TableCell align="right">{pkg.size.toLocaleString()}</TableCell>
+                    <TableCell>{BUS[pkg.bus]}</TableCell>
+                    <TableCell align="right">{can && <Button size="small" onClick={() => setEditor(pkg)}>Edit</Button>}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -497,7 +392,7 @@ const Devices: FC = () => {
           <DialogTitle>Confirm Reset</DialogTitle>
           <DialogContent>
             <DialogContentText>
-              Are you sure you want to reset all sensor assignments? This action cannot be undone.
+              Are you sure you want to reset all sensor assignments? Wired sensors are removed from the controller, with their names and calibration. Wireless sensors stay. This action cannot be undone.
             </DialogContentText>
           </DialogContent>
           <DialogActions>
@@ -508,15 +403,19 @@ const Devices: FC = () => {
           </DialogActions>
         </Dialog>
 
-        <SensorWizard
-          open={wizardOpen}
-          onClose={() => setWizardOpen(false)}
-          onComplete={handleWizardComplete}
-          scanResults={scan}
-        />
+        {wizard && (
+          <SensorWizard
+            start={wizard}
+            scan={scan}
+            onScan={handleTrigger}
+            onClose={() => { setWizard(null); doScan(); }}
+            onCreateDriver={(d) => { setWizard(null); setEditor(d); }}
+          />
+        )}
+        {editor && <DriverEditor start={editor} onClose={() => setEditor(null)} />}
+        {settings && <SensorSettings s={state.sensors.find((x) => x.id === settings.id) ?? settings} onClose={() => { setSettings(null); doScan(); }} />}
       </Box>
-      </SnackbarProvider>
-    </CustomTheme>
+    </>
   );
 };
 

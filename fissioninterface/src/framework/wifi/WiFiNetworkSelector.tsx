@@ -22,11 +22,11 @@ export const networkSecurityMode = ({ encryption_type }: WiFiNetwork) => {
     case WiFiEncryptionType.WIFI_AUTH_WEP_PSK:
       return "WEP";
     case WiFiEncryptionType.WIFI_AUTH_WEP2_PSK:
-      return "WEP2";
+      return "WPA2";
     case WiFiEncryptionType.WIFI_AUTH_WPA_WPA2_PSK:
-      return "WPA/WEP2";
+      return "WPA/WPA2";
     case WiFiEncryptionType.WIFI_AUTH_WPA2_ENTERPRISE:
-      return "WEP2 Enterprise";
+      return "WPA2 Enterprise";
     case WiFiEncryptionType.WIFI_AUTH_OPEN:
       return "None";
     default:

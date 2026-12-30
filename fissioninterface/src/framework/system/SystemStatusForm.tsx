@@ -16,7 +16,6 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import PowerSettingsNewIcon from '@mui/icons-material/PowerSettingsNew';
 import SettingsBackupRestoreIcon from '@mui/icons-material/SettingsBackupRestore';
 import SystemService from "../../api/system";
-import * as SystemApi from "../../api/system";
 import { EspPlatform, SystemStatus } from "../../types";
 import { ButtonRow, FormLoader, SectionContent } from "../../components";
 import { extractErrorMessage, useRest } from "../../utils";
@@ -39,7 +38,7 @@ const SystemStatusForm: FC = () => {
             setsystemStatus(data);
            
         } catch (err) {
-            setError('Failed to system data.');
+            setError('Failed to load system data.');
         } finally {
             setLoading(false);
         }
@@ -49,34 +48,13 @@ const SystemStatusForm: FC = () => {
       fetchSystemData();
     };
     useEffect(() => {
+      fetchSystemData();
       const SystemInterval = setInterval(fetchSystemData, 5000);
   
       return () => {
         clearInterval(SystemInterval);
       };
     }, []);
-
-
- // Cleanup both intervals on component unmount
- 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
  
@@ -167,7 +145,7 @@ const SystemStatusForm: FC = () => {
 
   const content = () => {
     if (!systemStatus) {
-      return (<FormLoader onRetry={systemStatus} errorMessage={error} />);
+      return (<FormLoader onRetry={handleRefresh} errorMessage={error} />);
     }
 
     return (
@@ -179,7 +157,7 @@ const SystemStatusForm: FC = () => {
                 <DevicesIcon />
               </Avatar>
             </ListItemAvatar>
-            <ListItemText primary="Device (Platform / SDK)" secondary={systemStatus.esp_platform + ' / ' + systemStatus.sdk_version} />
+            <ListItemText primary="Device (Platform / SDK)" secondary={(systemStatus.board ?? systemStatus.esp_platform) + ' / ' + (systemStatus.chip ?? '') + ' / ' + systemStatus.sdk_version} />
           </ListItem>
           <Divider variant="inset" component="li" />
           <ListItem >

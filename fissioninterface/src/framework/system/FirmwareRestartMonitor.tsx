@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
 import { FC, useRef, useState } from 'react';
 import SystemService from "../../api/system";
-import * as SystemApi from "../../api/system";
 import { FormLoader } from '../../components';
 
 const RESTART_TIMEOUT = 2 * 60 * 1000;
@@ -17,7 +16,7 @@ const FirmwareRestartMonitor: FC = () => {
   const poll = useRef(async () => {
     try {
       await SystemService.readSystemStatus(POLL_TIMEOUT);
-      document.location.href = "/firmwareUpdated";
+      document.location.href = "/system/status";
     } catch (error: any) {
       if (new Date().getTime() < timeoutAt.current) {
         setTimeoutId(setTimeout(poll.current, POLL_INTERVAL));

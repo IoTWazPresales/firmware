@@ -66,7 +66,15 @@ On board v19, DS18B20 and DHT22 do not work at X5 to X9, because the filter ther
 
 ## Wireless relay board
 
-`pio run -e relay_firebeetle2 -t upload` (or `relay_olimex_evb`). The light blinks fast while it waits to be paired: choose **System, Pair a relay board** in the app. To pair it again, hold its button for three seconds. Pair at home and not next to strangers: the key travels once through the air, unprotected, at that moment. If the controller falls silent, the relays switch off within a minute.
+The board to buy is the **Olimex ESP32-C6-EVB**: four relays and four inputs. Build `relay_olimex_c6` and write its `factory.bin` at address `0x0` like above, over the USB-C socket. If the computer does not see the board, hold BUT1 while plugging it in. Other boards: `relay_olimex_evb`, `relay_firebeetle2`.
+
+**Pair it:** its light blinks fast while it waits. Choose **System, Wireless, Pair a relay board** in the app. To pair it again, start the board first, then hold BUT1 for three seconds. Pair at home and not next to strangers: the key travels once through the air, unprotected, at that moment. If the controller falls silent, the relays switch off within a minute.
+
+**Test before connecting loads:** switch each relay from the Control Panel and listen for the click. Then switch the controller off and wait: every relay must go off within a minute.
+
+**Power:** USB-C, or 8 to 50 V DC at its power input, so the 24 V supply of the main board works too. The relays only switch: they do not give out power. Have mains wiring done by an electrician, in a closed box.
+
+**Inputs:** they react to a voltage of 5 to 30 V, not to a bare switch. Wire + of the supply through the float or leak switch to + of the input, and - of the supply to - of the input. Mind the + and - marks. In the app choose **Devices, Add Sensor, Wireless, Wi-Fi** and close the switch once: the input then appears in the list.
 
 ## If something goes wrong
 

@@ -43,6 +43,7 @@ struct Driver {
   int dhtType = 22;
   std::string input;             // analog: "" up to 3.1 V directly, "0-10v" or "4-20ma"
   std::string format = "fixed";  // fixed | tlv | lpp | json (wireless payloads)
+  uint32_t staleS = 0;           // wireless: silent for longer means lost, 0 = the usual time
   int fport = 0;                 // LoRaWAN port, 0 = any
   std::string bleName;           // advertised-name prefix
   int bleCompany = -1;           // manufacturer id

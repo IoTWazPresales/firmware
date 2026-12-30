@@ -131,6 +131,7 @@ DriverPtr Driver::parse(const std::string& text, std::string& err) {
   if (!validInput(d->input)) { err = "input must be direct, 0-10v or 4-20ma"; return nullptr; }
   d->format = str(doc["format"], d->bus == Bus::Push ? "json" : "fixed");
   if (d->format != "fixed" && d->format != "tlv" && d->format != "lpp" && d->format != "json") { err = "format must be fixed, tlv, lpp or json"; return nullptr; }
+  d->staleS = doc["stale"] | 0;
   d->fport = doc["fport"] | 0;
   d->bleName = str(doc["ble"]["name"]);
   d->bleCompany = doc["ble"]["company"] | -1;

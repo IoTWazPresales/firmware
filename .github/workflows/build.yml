@@ -51,7 +51,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        env: [neurogrow_v19, firebeetle2, relay_firebeetle2, relay_olimex_evb]
+        env: [neurogrow_v19, firebeetle2, relay_firebeetle2, relay_olimex_evb, relay_olimex_c6]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

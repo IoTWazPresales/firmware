@@ -154,7 +154,17 @@ void Wireless::relayReceived(const Mac& from, const Bytes& f, int rssi) {
     n.rssi = rssi;
     if (nonce != n.nonce) { n.nonce = nonce; n.ctr = ctr; n.dirty = true; }        // it, or this controller, restarted: resend everything
     else if (ctr > n.ctr) { n.ctr = ctr; n.dirty = true; }
-    else if (n.ctr && ctr + 2 >= n.ctr) n.seenMs = _c.hal.ms();                    // it confirms a fresh command, so it is really there
+    else if (n.ctr && ctr + 2 >= n.ctr) {                                  // it confirms a fresh command, so it is really there
+      n.seenMs = _c.hal.ms();
+      size_t at = 9 + b[8];
+      // Every input is a sensor of its own, named after the board: RELAY1-IN2. Unused ones stay out of the list of new sensors
+      if (b.size() >= at + 2) for (int i = 0; i < b[at] && i < 8; i++) {
+        bool on = b[at + 1] >> i & 1; std::string dev = n.id + "-in" + std::to_string(i + 1), up = dev; for (auto& ch : up) ch = toupper((unsigned char)ch);
+        if (!on && std::none_of(_c.sensors.begin(), _c.sensors.end(), [&](const Sensor& s) { return s.conn.dev == up; })) continue;
+        std::string text = on ? "{\"closed\":1}" : "{\"closed\":0}"; Controller::RadioMeta m; m.name = n.name + ", input " + std::to_string(i + 1); m.rssi = rssi;
+        _c.ingest(Bus::Push, dev, Bytes(text.begin(), text.end()), m);
+      }
+    }
     if (n.dirty) send(n, _ttl);
     return;
   }

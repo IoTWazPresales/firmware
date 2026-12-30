@@ -76,6 +76,8 @@ test('button, watchdog and USB power', async () => {
 test('wireless relay board, LoRaWAN, Bluetooth and Shelly', async () => {
   const b = await fresh(); await b.relayPower(true); await api(b, 'POST', 'wireless/pair', {}); await run(b, 60); let w = await api(b, 'GET', 'state'); assert.ok(w.nodes.length === 1, JSON.stringify(w));
   await api(b, 'POST', 'outputs', { id: 'far', name: 'Far', type: 'pump', node: w.nodes[0].id, ch: 1 }); await api(b, 'POST', 'outputs/far/mode', { mode: 'on', seconds: 3600 }); await run(b, 5); assert.deepEqual(b.relayStates(), [false, true, false, false]);
+  b.relayBoard.inputs[1] = true; await run(b, 2); await api(b, 'POST', 'sensors', { id: 'leak', driver: 'relay_leak', conn: { dev: 'relay1-in2' } }); await run(b, 6);
+  const leak = async () => (await api(b, 'GET', 'state')).sensors.find(s => s.id === 'leak').values[0].value; assert.equal(await leak(), 1); b.relayBoard.inputs[1] = false; await run(b, 1); assert.equal(await leak(), 0, 'the switch at the relay board opened');
   b.relayBoard.mute = true; await run(b, 240); assert.ok(!b.relayStates()[1], 'switches off without contact'); b.relayBoard.mute = false;
   await api(b, 'POST', 'wireless/devices', { devEui: 'A84041000181C0DE', appKey: '2B7E151628AED2A6ABF7158809CF4F3C', name: 'Far soil', driver: 'dragino_lse01' }); await b.loraSensor(true); await run(b, 60);
   assert.ok(b.lse.m._lse_joined(), 'joined: ' + b.events.map(e => e.text)); b.lse.next = 0; await run(b, 5);

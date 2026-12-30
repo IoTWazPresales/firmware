@@ -32,12 +32,13 @@ class RelayNode {
   void startPairing(uint64_t nowMs) { _pairUntil = nowMs + 120000; _nextSend = 0; }
   bool pairing(uint64_t nowMs) const { return nowMs < _pairUntil; }
   void sendSoon() { _nextSend = 0; }
+  void input(size_t i, bool on);       // a switch at the board's own inputs, reported to the controller at once
   bool inContact(uint64_t nowMs) const { return _lastCmd && nowMs - _lastCmd < 30000; }
   const std::vector<float>& levels() const { return _level; }
  private:
   void allOff();
   void status();
-  Io _io; uint32_t _nonce, _ctr = 0; std::vector<float> _level;
+  Io _io; uint32_t _nonce, _ctr = 0; std::vector<float> _level; std::vector<uint8_t> _inputs;
   uint64_t _offAt = 0, _nextSend = 0, _pairUntil = 0, _lastCmd = 0;
 };
 }  // namespace ng

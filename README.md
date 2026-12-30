@@ -7,7 +7,7 @@ Firmware for the NeuroGrow grow room controller. It reads sensors, runs pumps, f
 ## What it does
 
 - **Areas:** any number of rooms, tents or beds, each with its own sensors, crop, stage and targets. Pumps and lights can be shared.
-- **Any sensor:** 41 types are built in, more are added in the app from a form or a small file, without new firmware ([docs/DRIVERS.md](docs/DRIVERS.md)). Wired I2C and RS-485 sensors are found and set up when they are plugged in.
+- **Any sensor:** 43 types are built in, more are added in the app from a form or a small file, without new firmware ([docs/DRIVERS.md](docs/DRIVERS.md)). Wired I2C and RS-485 sensors are found and set up when they are plugged in.
 - **Wireless:** LoRaWAN sensors directly on the controller (SX1302 gateway card), Bluetooth sensors, Wi-Fi sensors, own relay boards, Shelly and Tasmota relays.
 - **Automations:** by value with separate on and off points, by time, by light cycle, as dose with a wait and a daily limit. Manual switching ends by itself.
 - **Lighting:** brightness and up to eight colours per light, on the 24 V outputs (LED strips) or on 0-10 V dimmers (board v20). Colour mixes follow the crop stage, lights fade in and out like sunrise and sunset, and dim before the room gets too hot.
@@ -21,7 +21,8 @@ Firmware for the NeuroGrow grow room controller. It reads sensors, runs pumps, f
 |---|---|
 | `neurogrow_v19` | NeuroGrow main board v19 and v20, ESP32-S3 with 16 MB flash. It finds out by itself whether the 0-10 V dimmers of v20 are there |
 | `firebeetle2` | DFRobot FireBeetle 2 ESP32-E, for testing on a workbench |
-| `relay_firebeetle2`, `relay_olimex_evb` | wireless relay board |
+| `relay_olimex_c6` | wireless relay board with 4 relays and 4 inputs, on the Olimex ESP32-C6-EVB |
+| `relay_firebeetle2`, `relay_olimex_evb` | the same on other boards |
 
 How to put it on a board: [FLASHING_GUIDE.md](FLASHING_GUIDE.md). Pins are in `src/board.h`.
 

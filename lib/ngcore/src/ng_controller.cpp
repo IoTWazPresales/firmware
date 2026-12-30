@@ -20,6 +20,7 @@ float vpdKpa(float airC, float rh, float leafC) {
 
 uint32_t Sensor::stale() const {
   if (staleS) return staleS;
+  if (drv && drv->staleS) return drv->staleS;
   if (drv && isWireless(drv->bus)) return std::max<uint32_t>(intervalS * 3, drv->bus == Bus::LoRaWAN ? 3 * 3600 : 900);
   return std::max<uint32_t>(intervalS * 3, 60);
 }

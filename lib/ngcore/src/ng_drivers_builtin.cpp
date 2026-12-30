@@ -199,6 +199,10 @@ R"J({"id":"push_generic","name":"Any Wi-Fi sensor that can send JSON","maker":"G
 {"id":"soil_moisture","label":"Soil moisture","quantity":"soil_moisture","unit":"%","min":0,"max":100},
 {"id":"co2","label":"CO2","quantity":"co2","unit":"ppm","min":200,"max":20000},
 {"id":"battery","label":"Battery","quantity":"battery","unit":"%","min":0,"max":100}]})J",
+R"J({"id":"relay_leak","name":"Water leak switch on a relay board (closed = wet)","maker":"Generic","bus":"push","stale":60,
+"values":[{"id":"leak","label":"Leak","quantity":"leak","path":"closed","min":0,"max":1}]})J",
+R"J({"id":"relay_float","name":"Tank float switch on a relay board (open = empty)","maker":"Generic","bus":"push","stale":60,
+"values":[{"id":"empty","label":"Tank empty","quantity":"tank_empty","path":"closed","expr":"1-x","min":0,"max":1}]})J",
 };
 const size_t kBuiltinDriverCount = sizeof(kBuiltinDrivers) / sizeof(*kBuiltinDrivers);
 }  // namespace ng

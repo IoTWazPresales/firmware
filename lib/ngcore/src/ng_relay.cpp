@@ -29,7 +29,13 @@ void RelayNode::allOff() { for (size_t i = 0; i < _level.size(); i++) { _level[i
 void RelayNode::status() {
   Bytes b; p32(b, _nonce); p32(b, _ctr); b.push_back(_level.size());
   for (float l : _level) b.push_back(std::lround(l * 255));
+  if (!_inputs.empty()) { b.push_back(_inputs.size()); uint8_t bits = 0; for (size_t i = 0; i < _inputs.size(); i++) bits |= _inputs[i] << i; b.push_back(bits); }   // older controllers skip this
   _io.send(gateway, seal(Status, b, key));
+}
+void RelayNode::input(size_t i, bool on) {
+  if (i >= 8) return;
+  if (i >= _inputs.size()) _inputs.resize(i + 1, 0);
+  if (_inputs[i] != on) { _inputs[i] = on; _nextSend = 0; }
 }
 void RelayNode::tick(uint64_t now) {
   if (_offAt && now >= _offAt) { _offAt = 0; allOff(); }

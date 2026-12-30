@@ -251,6 +251,15 @@ void test_remote_relay_board() {
   r.b.relayDown = false; r.run(20); TEST_ASSERT_FALSE(r.alerted("node_r")); TEST_ASSERT_EQUAL_FLOAT(1, r.b.relayBoard->levels()[1]);
   r.boot(); r.run(20); TEST_ASSERT_EQUAL(1, r.c->wireless->nodes.size()); TEST_ASSERT_FALSE(r.alerted("node_r")); TEST_ASSERT_EQUAL_FLOAT(0, r.b.relayBoard->levels()[1]);
 }
+void test_relay_board_inputs() {   // a float switch at a relay board in another room is a sensor like any other
+  Rig r; r.run(3); r.c->wireless->pair(60); r.b.pressPairButton(); r.run(15); TEST_ASSERT_EQUAL(1, r.c->wireless->nodes.size());
+  r.b.relayBoard->input(0, false); r.b.relayBoard->input(1, false); r.run(12); TEST_ASSERT_EQUAL(0, r.c->found.size());   // open and unused: not worth showing
+  r.b.relayBoard->input(1, true); r.run(2); TEST_ASSERT_EQUAL(1, r.c->found.size()); TEST_ASSERT_EQUAL_STRING("RELAY1-IN2", r.c->found[0].conn.dev.c_str()); TEST_ASSERT_EQUAL(2, r.c->found[0].drivers.size());
+  r.ok("sensors", R"({"id":"tank","driver":"relay_float","conn":{"dev":"relay1-in2"}})"); r.run(6);
+  auto empty = [&] { return r.c->sensor("tank")->vals["empty"].v; };
+  TEST_ASSERT_EQUAL_FLOAT(0, empty()); r.b.relayBoard->input(1, false); r.run(2); TEST_ASSERT_EQUAL_FLOAT(1, empty());
+  r.b.relayDown = true; r.run(90); TEST_ASSERT_GREATER_THAN(60000, r.b.now - r.c->sensor("tank")->vals["empty"].ms); TEST_ASSERT_EQUAL(60, r.c->sensor("tank")->stale());
+}
 void test_relay_protocol_rejects_replay() {
   float lv = 0; std::vector<Bytes> sent; RelayNode n(1, 42, {[&](const Mac&, const Bytes& f) { sent.push_back(f); }, [&](int, float l) { lv = l; }, [](const std::string&, const Bytes&) {}});
   n.gateway = "AA"; n.key = Bytes(16, 7);
@@ -440,7 +449,7 @@ int main() {
   RUN_TEST(test_bad_drivers_are_refused); RUN_TEST(test_custom_driver_end_to_end); RUN_TEST(test_areas_are_separate); RUN_TEST(test_vpd); RUN_TEST(test_two_point_calibration);
   RUN_TEST(test_connection_conflicts); RUN_TEST(test_off_at_boot_and_settle); RUN_TEST(test_dead_sensor_switches_off); RUN_TEST(test_never_seen_sensor_keeps_off); RUN_TEST(test_hysteresis);
   RUN_TEST(test_longest_run_locks); RUN_TEST(test_overcurrent); RUN_TEST(test_leak_and_tank); RUN_TEST(test_heat_cutout); RUN_TEST(test_manual_expires); RUN_TEST(test_crash_loop_pauses_automation);
-  RUN_TEST(test_condition_does_not_flicker); RUN_TEST(test_interlock_and_stagger); RUN_TEST(test_shared_pump_follows_valves); RUN_TEST(test_remote_relay_board); RUN_TEST(test_relay_protocol_rejects_replay); RUN_TEST(test_wifi_relays); RUN_TEST(test_input_modes); RUN_TEST(test_lorawan); RUN_TEST(test_light_cycle); RUN_TEST(test_light_colours); RUN_TEST(test_light_fades_and_heat); RUN_TEST(test_timed_watering); RUN_TEST(test_dosing);
+  RUN_TEST(test_condition_does_not_flicker); RUN_TEST(test_interlock_and_stagger); RUN_TEST(test_shared_pump_follows_valves); RUN_TEST(test_remote_relay_board); RUN_TEST(test_relay_board_inputs); RUN_TEST(test_relay_protocol_rejects_replay); RUN_TEST(test_wifi_relays); RUN_TEST(test_input_modes); RUN_TEST(test_lorawan); RUN_TEST(test_light_cycle); RUN_TEST(test_light_colours); RUN_TEST(test_light_fades_and_heat); RUN_TEST(test_timed_watering); RUN_TEST(test_dosing);
   RUN_TEST(test_crop_targets_and_stages); RUN_TEST(test_scan_and_auto_setup); RUN_TEST(test_wireless_discovery); RUN_TEST(test_backup_round_trip); RUN_TEST(test_history); RUN_TEST(test_api_access); RUN_TEST(test_two_simulated_weeks);
   return UNITY_END();
 }

@@ -16,6 +16,8 @@ def merge(source, target, env):
     out = env.subst("$BUILD_DIR/factory.bin")
     parts = [x for a, b in env.get("FLASH_EXTRA_IMAGES", []) for x in (env.subst(str(a)), env.subst(str(b)))]
     flash = env.BoardConfig().get("upload.flash_size", "16MB")
-    subprocess.check_call([env.subst("$PYTHONEXE"), os.path.join(env.PioPlatform().get_package_dir("tool-esptoolpy"), "esptool.py"), "--chip", env.BoardConfig().get("build.mcu"), "merge_bin", "-o", out, "--flash_mode", "dio", "--flash_size", flash, *parts, "0x10000", env.subst("$BUILD_DIR/firmware.bin")])
+    try: tool = [env.subst("$PYTHONEXE"), os.path.join(env.PioPlatform().get_package_dir("tool-esptoolpy"), "esptool.py")]
+    except KeyError: tool = [env.subst("$OBJCOPY")]   # newer platforms bring a ready-made program
+    subprocess.check_call([*tool, "--chip", env.BoardConfig().get("build.mcu"), "merge_bin", "-o", out, "--flash_mode", "dio", "--flash_size", flash, *parts, "0x10000", env.subst("$BUILD_DIR/firmware.bin")])
 factory = env.Command("$BUILD_DIR/factory.bin", "$BUILD_DIR/firmware.bin", env.VerboseAction(merge, "Making $TARGET"))
 env.Default(factory)

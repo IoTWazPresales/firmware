@@ -50,7 +50,7 @@ const INTERFACES: { value: Interface; label: string; note: string; buses: string
   { value: 'i2c', label: 'I²C Bus', note: 'For I²C sensors (multiple devices on one bus)', buses: ['i2c'] },
   { value: 'lorawan', label: 'Wireless, LoRaWAN', note: 'Long range and battery powered. This controller is the gateway', buses: ['lorawan'] },
   { value: 'ble', label: 'Wireless, Bluetooth', note: 'Small battery sensors in the same room', buses: ['ble'] },
-  { value: 'push', label: 'Wireless, Wi-Fi', note: 'ESPHome, Tasmota, Shelly or your own device', buses: ['push'] },
+  { value: 'push', label: 'Wireless, Wi-Fi', note: 'ESPHome, Tasmota, Shelly, your own device, or a switch at a relay board', buses: ['push'] },
 ];
 const clean = (s: string) => s.replace(/[^0-9a-f]/gi, '').toLowerCase();
 
@@ -125,7 +125,7 @@ const SensorWizard: FC<SensorWizardProps> = ({ start, scan: lastScan, onScan, on
       if (interfaceType === 'lorawan') await post('wireless/devices', { devEui: conn!.dev, joinEui: clean(lora.joinEui) || '0000000000000000', appKey: clean(lora.appKey), name: sensorName.trim() });
       await post('sensors', { name: sensorName.trim(), driver: selectedSensor, conn, area });
     }, 'Sensor added successfully!');
-    if (added) interfaceType === 'push' ? setDone(true) : onClose();
+    if (added) interfaceType === 'push' && !/^relay\d+-in\d$/i.test(conn?.dev ?? '') ? setDone(true) : onClose();
   };
 
   const canProceed = () => {
@@ -199,6 +199,7 @@ const SensorWizard: FC<SensorWizardProps> = ({ start, scan: lastScan, onScan, on
         <Stack gap={2} sx={{ mt: 2 }}>
           <Typography variant="body1">Give the device a name:</Typography>
           <TextField label="Device Name" value={conn?.dev ?? ''} onChange={(e) => { setFound(null); setConn({ dev: e.target.value }); }} placeholder="veg_tent_1" helperText="The device sends its readings under this name. The last step shows the address to send them to." />
+          {state.nodes.some((n) => n.kind === 'board') && <Typography variant="body2" color="text.secondary">A switch at the input of a relay board appears here while it is closed, so close it once.</Typography>}
           {foundList}
         </Stack>
       );

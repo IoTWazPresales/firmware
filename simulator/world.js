@@ -91,7 +91,7 @@ class Board {
     this.filterNf = options.filterNf === undefined ? 0.33 : options.filterNf;
     this.dac = [0, 0, 0, 0]; this.leds = new Array(12).fill(0); this.events = []; this.bus = []; this.uart = ''; this.flash = new Map(); this.rtc = { ok: false, at: 0, base: 0 };
     this.wifi = { on: true, internet: true, ssid: 'HomeWiFi', pass: 'growgrow', channel: 6 }; this.phone = 'home'; this.net = { ap: false, up: false, ssid: '', ip: '192.168.4.1', staIp: '', ch: 1 };
-    this.relayBoard = { power: false, flash: new Map(), pins: {}, button: false, ch: 1, mac: '24DC C3A1 B2C4'.replace(/ /g, ''), mute: false, log: '' };
+    this.relayBoard = { inputs: [false, false, false, false], power: false, flash: new Map(), pins: {}, button: false, ch: 1, mac: '24DC C3A1 B2C4'.replace(/ /g, ''), mute: false, log: '' };
     this.shelly = { on: false, relay: false, offAt: 0, ip: '192.168.1.60' }; this.ble = { on: false, temperature: 23.4, humidity: 55 };
     this.lse = { on: false, m: null, next: 0, moisture: 41, temperature: 20, ec: 480, rxAt: 0 };
     this.mac = '7CDFA1E3B2C4'; this.waiting = new Map(); this.ids = 0; this.booting = 0; this.boots = 0; this.lines = {};
@@ -345,7 +345,7 @@ class Board {
   // ------------------------------------------------------------ wireless things ---
   relayHands() {
     const r = this.relayBoard, b = this;
-    return { pinMode: () => {}, pinWrite: (p, l) => { r.pins[p] = l; }, pinRead: p => p === 27 ? r.button ? 0 : 1 : r.pins[p] || 0, pwm() {}, adc: () => 0, pulses: () => 0, i2c: () => null, uart: () => null, oneWire: () => 0, oneWireRom: () => null, leds() {}, cardReady: () => false, loraDown() {},
+    return { pinMode: () => {}, pinWrite: (p, l) => { r.pins[p] = l; }, pinRead: p => p === 9 ? r.button ? 0 : 1 : [1, 2, 3, 15].includes(p) ? r.inputs[[1, 2, 3, 15].indexOf(p)] ? 0 : 1 : r.pins[p] || 0, pwm() {}, adc: () => 0, pulses: () => 0, i2c: () => null, uart: () => null, oneWire: () => 0, oneWireRom: () => null, leds() {}, cardReady: () => false, loraDown() {},
       air: (to, d) => { if (b.mainHears(to)) b.chip.bytes(d, (p, n) => b.chip.m.ccall('chip_air', null, ['string', 'number', 'number', 'number'], [r.mac, p, n, Math.round(near(-58, 3))])); },
       print: s => { r.log = (r.log + s).slice(-4000); }, chipReset: x => { r.again = x; }, httpReply() {}, ask: (w, a) => { if (w === 'mac') return r.mac; if (w === 'channel') r.ch = +a; if (w === 'heard') return b.mainHears(a) ? '1' : '0'; return w === 'rssi' ? '0' : '[]'; } };
   }
@@ -354,7 +354,7 @@ class Board {
   airFromMain(to, d) { const r = this.relayBoard; if (this.relayHears(to)) r.chip.bytes(d, (p, n) => r.chip.m.ccall('chip_air', null, ['string', 'number', 'number', 'number'], [this.mac, p, n, -60])); }
   relayPower(on) { const r = this.relayBoard; r.power = on; if (r.chip) r.chip.stop(); r.chip = null; r.pins = {}; if (on) this.relayStart(1); this.say('Wireless relay board ' + (on ? 'switched on' : 'switched off')); }
   relayStart(why) { const r = this.relayBoard; r.pins = {}; r.chip = new Chip(this.programs.relay, this.relayHands(), r.flash); return r.chip.start(why); }
-  relayStates() { return [25, 26, 14, 13].map(p => this.relayBoard.power && this.relayBoard.pins[p] === 0); }   // active low
+  relayStates() { return [10, 11, 22, 23].map(p => this.relayBoard.power && this.relayBoard.pins[p] === 1); }
   async loraSensor(on) { this.lse.on = on; if (on && !this.lse.m) { this.lse.m = await this.programs.relay({ world: {} }); this.lse.m._lse_forget(Math.floor(Math.random() * 30000)); } this.lse.next = this.us + 2e6; }
   loraSend() {
     const l = this.lse, m = l.m, n = m._lse_send(near(l.moisture, 0.3), l.temperature, near(l.ec, 6)), p = m._lse_buffer(), d = m.HEAPU8.slice(p, p + n); l.next = this.us + (m._lse_joined() ? 600e6 : 30e6); l.rxAt = this.chip && this.chip.m ? this.chip.m._chip_us() : 0;

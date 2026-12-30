@@ -18,7 +18,7 @@ compile() {   # name of the program, flags, files
     -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,FS,HEAPU8,UTF8ToString,stringToNewUTF8 -sEXPORTED_FUNCTIONS=_malloc,_free -sFORCE_FILESYSTEM -sINCOMING_MODULE_JS_API=wasmBinary,instantiateWasm,print,printErr
 }
 compile main "-DMAIN_BOARD -DBOARD_NEUROGROW_V19 -DFW_BOARD=\"neurogrow-v19\" -DFW_VERSION=\"$VERSION\"" src/*.cpp lib/ngcore/src/*.cpp lib/nggateway/src/*.cpp lib/sx1302/src/*.c simulator/chip/chip.cpp
-compile relay "-DRELAY_PINS=25,26,14,13 -DRELAY_ACTIVE_LOW=1 -DLED_PIN=2 -DBUTTON_PIN=27 -DFW_VERSION=\"$VERSION\"" relay_board/main.cpp lib/ngcore/src/*.cpp simulator/chip/chip.cpp simulator/chip/lse01.cpp
+compile relay "-DRELAY_PINS=10,11,22,23 -DINPUT_PINS=1,2,3,15 -DLED_PIN=8 -DLED_ACTIVE_LOW=1 -DBUTTON_PIN=9 -DFW_VERSION=\"$VERSION\"" relay_board/main.cpp lib/ngcore/src/*.cpp simulator/chip/chip.cpp simulator/chip/lse01.cpp
 ls -la .pio/sim/*.js | awk '{print $9, int($5/1024) " kB"}'
 [ -n "$CORE_ONLY" ] && exit 0
 if [ -z "$SKIP_WEB" ]; then (cd fissioninterface && CI=false GENERATE_SOURCEMAP=false npm run build >/dev/null); fi
